@@ -23,7 +23,7 @@ module muscle_math_eigen
     !!   for close eigenvalues (D-032; they replaced the closed form with a band of Jacobi rotations).
     use muscle_kinds, only : sp, dp
     use muscle_tensors
-    use muscle_math_fp, only : fp_exponent, fp_scale
+    use muscle_math_fp, only : fp_exponent, fp_scale, fp_is_nan
     implicit none
     private
 
@@ -152,6 +152,7 @@ contains
         real(${k}$) :: va(3), vb(3), vc(3), lb, lc, lav
         logical :: top, s1, s2, big1, small, zpq
         integer :: e
+        real(${k}$) :: s6
 
         ! T = m I + 2^e D, D the deviator with its largest entry in [1/2, 1)
         m = (T%vals(1) + T%vals(2) + T%vals(3))*THIRD
@@ -161,8 +162,14 @@ contains
         V(1,1) = 1.0_${k}$
         V(2,2) = 1.0_${k}$
         V(3,3) = 1.0_${k}$
-        ! (sum, not maxval: maxval skips a NaN when another entry is finite, and the NaN must reach lam)
-        if (sum(abs(x)) == 0.0_${k}$) then
+        ! A NaN entry gives NaN eigenvalues, tested on the bits of the sum (maxval skips a NaN when another entry
+        ! is finite, and fast floating-point options drop comparisons with a NaN, PROBLEMAS.md)
+        s6 = sum(abs(x))
+        if (fp_is_nan(s6)) then
+            lam = s6
+            return
+        end if
+        if (s6 == 0.0_${k}$) then
             ! A multiple of the identity: any orthonormal basis is an eigenbasis
             lam = m
             return

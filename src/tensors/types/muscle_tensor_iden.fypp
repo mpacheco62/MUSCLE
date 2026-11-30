@@ -413,6 +413,7 @@ contains
     pure function approx_${IS}$_${k}$(a, b) result(res)
         !! `${S}$ .approx. ${S}$`: \( |a - b| \le tol \cdot \max(1, |a|, |b|) \) with
         !! `tol = TOL_APPROX_IDEN_${k}$`; an Inf or NaN factor matches only the same Inf.
+        use muscle_math_fp, only : fp_is_finite_${k}$, fp_is_nan_${k}$
         implicit none
         @:DEVICE()
         type(${S}$), intent(in) :: a
@@ -425,8 +426,10 @@ contains
 
         tol = TOL_APPROX_IDEN_${k}$*max(1.0_${k}$, abs(a%val), abs(b%val))
         res = (abs(a%val - b%val)) <= tol
-        ! abs(x) <= huge(x) is false for Inf and NaN: an infinite scale would accept any finite value
-        if (.not. (abs(a%val) <= huge(tol) .and. abs(b%val) <= huge(tol))) res = a%val == b%val
+        ! An infinite scale would accept any finite value: Inf and NaN tested on the bits (fast floating-point
+        ! options drop abs(x) <= huge(x) and give NaN == NaN, PROBLEMAS.md)
+        if (.not. (fp_is_finite_${k}$(a%val) .and. fp_is_finite_${k}$(b%val))) &
+            res = a%val == b%val .and. .not. fp_is_nan_${k}$(a%val)
     end function approx_${IS}$_${k}$
 
     pure subroutine init_${IS}$_${k}$_tbp(self, val)

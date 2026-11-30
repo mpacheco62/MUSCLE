@@ -29,7 +29,8 @@ module muscle_math_lu_solve
     !! way as a singular matrix; a caller that needs to tell them apart checks
     !! `size(A,1) <= LU_SOLVE_MAX_N` (and the shapes) first.
     use muscle_kinds, only: sp, dp
-    use muscle_math_inverses, only: ${', '.join('NORM_INF_' + k for k in REAL_KINDS)}$
+    use muscle_math_fp, only : fp_is_finite
+    use muscle_math_inverses, only: ${', '.join('NORM_INF_FINITE_' + k for k in REAL_KINDS)}$
     implicit none
     private
 
@@ -115,7 +116,7 @@ contains
             end block
         #:endfor
         case (1)
-            if (abs(A(1,1)) > 0.0_${k}$ .and. abs(A(1,1)) <= huge(1.0_${k}$)) then      ! .false. for 0, NaN, Inf
+            if (abs(A(1,1)) > 0.0_${k}$ .and. fp_is_finite(A(1,1))) then      ! .false. for 0, NaN, Inf
                 x(1) = b(1) / A(1,1)
                 OK_FLAG = .true.
                 if (present(KAPPA)) KAPPA = 1.0_${k}$

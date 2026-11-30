@@ -22,7 +22,8 @@
 #! Both variants: singular A (exactly zero pivot) or A with a NaN/Inf entry: OK_FLAG = .false.,
 #! AINV = 0 (x = 0 and KAPPA = huge(1.0_<rk>) for the solver). With kappa=True the inverse also
 #! sets the optional dummy real(rk), intent(out), optional :: KAPPA when present:
-#! \kappa_\infty(A) = COND_INF_<rk>(A, AINV), huge(1.0_<rk>) if A is singular. The solver (needs
+#! \kappa_\infty(A) = NORM_INF_FINITE_<rk>(A) NORM_INF_FINITE_<rk>(AINV) (= COND_INF without its NaN test),
+#! huge(1.0_<rk>) if A is singular. The solver (needs
 #! real(rk), intent(in) :: b(N); real(rk), intent(out) :: x(N); real(rk), intent(out), optional ::
 #! KAPPA) gives x = inv(A) b and, when KAPPA is present, |A|_inf |inv(A)|_inf from the loop LU
 #! (both variants). KAPPA does not change x or OK_FLAG.
@@ -46,11 +47,12 @@
 
 #! ===== 1. Loop-based bodies (LAPACK DGETRF/DGETRI/DGETRS, unblocked) =====
 #! Building blocks: lu_factor(rk, LU) (P A = L U in place, DGETF2-like, pivots in ipiv(N); needs
-#! locals integer :: ipiv(N), i, j, k, p; real(rk) :: r, tmp) and lu_subst(rk, LU, v)
+#! locals integer :: ipiv(N), i, j, k, p; real(rk) :: r, tmp, pv) and lu_subst(rk, LU, v)
 #! (v <- inv(A) v, like DGETRS). Inverse: factor, inv(U) in place (DTRTI2), solve inv(A) L =
 #! inv(U) (DGETRI), undo the row interchanges as column interchanges.
 #:def lu_factor(rk, LU)
         OK_FLAG = .true.
+        pv = 0.0_${rk}$
         do k = 1, N
             p = k
             do i = k+1, N
@@ -59,6 +61,7 @@
             ipiv(k) = p
             ! zero, NaN or Inf pivot: singular or not finite (an Inf anywhere in A reaches a pivot as Inf
             ! or NaN through the elimination, D-034)
+            pv = pv + abs(${LU}$(p,k))*0.00390625_${rk}$
             if (.not. (abs(${LU}$(p,k)) > 0.0_${rk}$ .and. abs(${LU}$(p,k)) <= huge(1.0_${rk}$))) then
                 OK_FLAG = .false.
                 exit
@@ -78,6 +81,9 @@
                 end do
             end do
         end do
+        ! Fast floating-point options drop |piv| <= huge and the NaN of the comparison (PROBLEMAS.md): the sum of the
+        ! |pivots| 2^-8 (no overflow) is finite only if every pivot is; tested once, on its bits
+        OK_FLAG = OK_FLAG .and. fp_is_finite(pv)
 #:enddef
 
 #:def lu_subst(rk, LU, v)
@@ -102,16 +108,15 @@
 
 #:def lu_inverse_body_loops(rk, kappa=False)
         integer :: ipiv(N), i, j, k, p
-        real(${rk}$) :: r, tmp, ajj, s, work(N)
+        real(${rk}$) :: r, tmp, ajj, s, work(N), pv
         #:if kappa
         real(${rk}$) :: anrm
         #:endif
 
         #:if kappa
-        ! |A|_inf before the factorization, not with |inv(A)|_inf at the end (the same product as COND_INF):
-        ! nvfortran 26.9 with device LTO computed it wrong there after a sum(abs(...)) of the same matrix in the
-        ! caller (PROBLEMAS)
-        if (present(KAPPA)) anrm = NORM_INF_${rk}$(A)
+        ! |A|_inf before the factorization, not with |inv(A)|_inf at the end: nvfortran 26.9 with device LTO
+        ! computed it wrong there after a sum(abs(...)) of the same matrix in the caller (PROBLEMAS)
+        if (present(KAPPA)) anrm = NORM_INF_FINITE_${rk}$(A)
         #:endif
         AINV = A
         ! --- 1. factorization P A = L U ---
@@ -160,7 +165,7 @@
             end if
         end do
         #:if kappa
-        if (present(KAPPA)) KAPPA = anrm * NORM_INF_${rk}$(AINV)
+        if (present(KAPPA)) KAPPA = anrm * NORM_INF_FINITE_${rk}$(AINV)
         #:endif
 #:enddef
 
@@ -176,12 +181,12 @@
                 rowsum(i) = rowsum(i) + abs(wc(i))
             end do
         end do
-        KAPPA = NORM_INF_${rk}$(A) * maxval(rowsum)
+        KAPPA = NORM_INF_FINITE_${rk}$(A) * maxval(rowsum)
 #:enddef
 
 #:def lu_solve_body_loops(rk)
         integer :: ipiv(N), i, j, k, p, c
-        real(${rk}$) :: r, tmp, lu(N,N), wc(N), rowsum(N)
+        real(${rk}$) :: r, tmp, lu(N,N), wc(N), rowsum(N), pv
 
         lu = A
         $:lu_factor(rk, 'lu')
@@ -261,7 +266,7 @@
         #:if kappa
         if (present(KAPPA)) then
             if (OK_FLAG) then
-                KAPPA = COND_INF_${rk}$(A, AINV)
+                KAPPA = NORM_INF_FINITE_${rk}$(A) * NORM_INF_FINITE_${rk}$(AINV)
             else
                 KAPPA = huge(1.0_${rk}$)
             end if
@@ -295,7 +300,7 @@
             ! refactor A with the loop LU and take |inv(A)|_inf from the columns inv(A) e_c
             block
                 integer :: ipiv(N), i, j, k, p, c
-                real(${rk}$) :: r, tmp, lu(N,N), wc(N), rowsum(N)
+                real(${rk}$) :: r, tmp, lu(N,N), wc(N), rowsum(N), pv
                 lu = A
                 $:lu_factor(rk, 'lu')
                 if (OK_FLAG) then

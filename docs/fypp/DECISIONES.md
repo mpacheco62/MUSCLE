@@ -2395,3 +2395,24 @@ resto 17/17. El LTO de dispositivo (`-gpu=cc120,lto`) funciona y acelera 3 a 17 
 el registro completo tarda más de 2 h y 40 GB: sólo con registros reducidos.
 **Consecuencias:** con nvfortran un arreglo que quien llama no mapeó no da error en la API por lotes (`pages/integration.md`);
 UDTIO apagado; cada rodeo se revisa al cambiar de versión del compilador.
+
+## D-058 — NaN e Inf probados por sus bits donde una bandera rápida borraría la prueba (2026-12-01)
+
+**Estado:** Aceptada (decisiones del usuario 2026-11-27 en la rama de prueba `perf/tensors-compilers`, puntos 13 y 14;
+llevada a dev el 2026-12-01).
+**Contexto:** con banderas rápidas (gfortran `-Ofast`, ifx `-fp-model=fast=2`, nvfortran sin `-Kieee`) el compilador
+supone que no hay NaN ni Inf y borra las pruebas por comparación (`x /= x`, `.not. (x <= y)`, `abs(x) <= huge(x)`):
+`NORM_INF` de una matriz con NaN salía finita (las inversas no caían a LU), el pivote no finito del LU con bucles pasaba,
+`spectral_decomposition` no propagaba un NaN, `.approx.` daba `NaN == NaN`. Ningún build soportado usa esas banderas,
+pero un usuario puede compilar la biblioteca con ellas.
+**Decisión:** `fp_is_nan` y `fp_is_finite` (`muscle_math_fp`, elementales, también en el dispositivo) prueban los bits;
+se usan sólo donde hace falta y una vez por llamada: `NORM_INF` (la suma de las sumas de fila, en línea) y
+`NORM_INF_FINITE` sin la prueba para los usos internos cuya entrada ya es finita (los κ de las inversas y de
+`lu_solve`; con nvfortran la prueba por `transfer` cuesta ~3.5 ns), la suma de los |pivotes|·2⁻⁸ del LU con bucles, el
+caso n = 1 de `lu_solve`, la entrada de `spectral_decomposition` y `.approx.` de las familias y de `iden`. M33INV y
+M44INV aceptan la adjunta sólo con `0.5 <= κ` (κ ≥ 1 siempre; 0 si el determinante desbordó y la prueba `<= huge` se
+borró). En el LU desenrollado no se agrega prueba por bits: `OK_FLAG` por `merge` ya da `.false.` con un NaN, y una
+prueba bajaba LU6SOLVE/M66INV de SIMD16 a SIMD8 en la GPU Intel.
+**Verificado** (rama de prueba): 18 de 19 peldaños de banderas en verde (antes fallaban gfortran `-Ofast`, ifx
+`fast=2` y nvfortran sin `-Kieee`); CPU con IEEE sin cambio (medias 0.99–1.01); GPU Intel con las mismas instrucciones
+salvo M33INV (+1.4 %) y `spectral_decomposition` (+0.6 %), sin spill nuevo. Sin cambio de resultados con IEEE.
