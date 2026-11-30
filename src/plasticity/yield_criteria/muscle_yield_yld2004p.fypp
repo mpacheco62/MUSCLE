@@ -278,7 +278,7 @@ contains
         type(ten_3D2Osym_${k}$) :: res
             !! d2f/dsigma2 : x.
         real(${k}$) :: yp(6), yq(6), dip(3), diq(3), cp(3), cq(3), zp(6), zq(6)
-        type(ten_3D2Osym_${k}$) :: t, dfx
+        type(ten_3D2Osym_${k}$) :: t, dfx, tq
 
         t = yield_yld2004_linear_transform_3D_${k}$(prm%Lp, prm%cp_shear, x)
         yp = t%vals
@@ -295,10 +295,13 @@ contains
         cq(3) = hd%Pbb(6)*diq(1) + hd%Pbb(5)*diq(2) + hd%Pbb(3)*diq(3) + hd%X(1,3)*dip(1) + hd%X(2,3)*dip(2) + hd%X(3,3)*dip(3)
         zp = yield_yld2004p_z_${k}$(hd%Sp, hd%Ip, cp, hd%Pa, yp)
         zq = yield_yld2004p_z_${k}$(hd%Spp, hd%Ipp, cq, hd%Pb, yq)
+        ! A second temporary for zq, not t reused: nvfortran 26.9 from -O2 moved the second store to t before its use
+        ! in the first inlined pull-back, and ifx -ipo lost the stores to a temporary that receives a function result
+        ! (PROBLEMAS)
         t%vals = zp
+        tq%vals = zq
         res = yield_lin_pull_back(prm%Lp, prm%cp_shear, t)
-        t%vals = zq
-        res = res + yield_lin_pull_back(prm%Lpp, prm%cpp_shear, t)
+        res = res + yield_lin_pull_back(prm%Lpp, prm%cpp_shear, tq)
         dfx%vals = hd%df
         res%vals = hd%sinv*(hd%c1*res%vals - (hd%c2*(dfx .ddot. x))*hd%df)
     end function yield_hess_apply_yld2004p_3D_${k}$
