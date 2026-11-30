@@ -36,9 +36,15 @@
 #!           if x - h < lower the macro uses a one-sided (forward) stencil of the same order, so
 #!           the function is never evaluated below `lower` (e.g. ep >= 0 in hardening laws).
 #!   indent: column of the expanded `block` (default 8; the body is indented 4 more).
-#! Restrictions: inside the block the names starting with `fd_`, the kind and the tensor type of x
-#! (`use`d by the block) are reserved, so `fcall` and `x` must not use other entities with those
-#! names; the tensor macros `use` the family module of x, so they cannot be used inside that module.
+#!   uses:   (FD_JAC) False: no `use muscle_kinds` in the block (the caller has the kind and the FD_STEP_* constants
+#!           of the default step in scope; nvfortran 26.9 gives an internal compiler error on that `use` in the
+#!           material solver tests). The macros expand textually, so @:FD_JAC passes it as the text 'False'.
+#! Scope of the caller: the tensor type of x by its name with the kind (`ten_3D2Osym_dp`, not only the historical
+#! alias) and the kind are not imported by the block (nvfortran 26.9 rejects the tensor assignments of a procedure
+#! whose block imports again a visible type); the block imports the kind and the FD_STEP_* constants of the default
+#! step, not with an explicit `step` (nothing else to import) or `uses=False`.
+#! Restrictions: inside the block the names starting with `fd_` are reserved, so `fcall` and `x` must not use
+#! other entities with those names.
 #! Shear components of a `2Osym` are perturbed by h/2 (tensorial Voigt).
 #!
 #! Example (in a `pure` function of kind dp):

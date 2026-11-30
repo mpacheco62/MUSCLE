@@ -44,7 +44,8 @@ decisión aparte.
 **Decisión:** OpenMP offload estándar. Primero gfortran (`-foffload=nvptx-none`,
 `amdgcn-amdhsa`), después ifx (`-fopenmp-targets=spir64`). Objetivo: NVIDIA, AMD e Intel
 con la misma fuente. La macro `@:DEVICE()` emite `!$omp declare target`.
-**Descartadas:** OpenACC/nvfortran y CUDA Fortran (atados a un vendor).
+**Descartadas:** OpenACC/nvfortran y CUDA Fortran (atados a un vendor). nvfortran como compilador de OpenMP estándar
+es otra cosa: soportado desde D-057.
 **Consecuencias:** sólo características de OpenMP soportadas por los tres backends; el
 prototipo de la Fase 2 debe validar tipos derivados con operadores sobrecargados en
 offload con gfortran. gfortran 15.2 de la máquina tiene offload configurado, pero faltan
@@ -1854,6 +1855,14 @@ por mutación (`solvers` mantiene sus 13 que sólo detecta la referencia, como e
 `/O2` y los tests `/O3`; anteriores a esta decisión); la etapa ifx de `check.sh` sólo compila Debug, donde el modelo rápido casi no
 transforma nada: el riesgo del modelo rápido sólo se ve en `Release` (correrlo a mano en las pruebas finales).
 
+**Enmienda (2026-12-01, decisión del usuario; D-057):** «lote = punto», «genérico = específico» (los dos caminos
+del kernel en `mat_smoke` y `mat_init`) e «Yld2004 sin `ddf`» dejan de ser bit a bit y pasan a unos pocos ulp, como las
+demás comprobaciones de dos caminos: con ifx `-ipo` (`Profile`) la biblioteca con su modelo rápido se especializa en cada
+llamada y redondea hasta 18 ulp distinto (`FEW_EPS = 32`, con la escala de cada componente de la historia en el lote), y
+Yld2004 sin `ddf` ya difería en 1 ulp con gfortran `Release`. También a 2–4 ulp: Hill48 conjunto y «point» frente a las
+funciones, la norma 2D frente a 3D y `FD_*(scale)` (FMA de nvfortran y banderas rápidas). Siguen exactos: estado,
+iteraciones, `pack`/`unpack`, las posiciones de la tabla de `mat_init` y `KAPPA == COND_INF` (el mismo producto).
+
 ## D-043 — Piso de tasa `epmin` en JC completo; la biblioteca de ifx sin `/Qftz-` (2026-11-19)
 
 **Contexto:** el usuario quiso que la biblioteca funcionara con el modelo rápido de ifx sin `/Qftz-`, también optimizada, y
@@ -2379,7 +2388,9 @@ registro de soluciones provisionales de PROBLEMAS.
 todas las unidades (con la representación por defecto el código de dispositivo niega mal un lógico que viene de una
 comparación); `-Mnovect` (el vectorizador de host reenrolla código desenrollado y se equivoca); `-Kieee` (comparaciones y
 NaN IEEE). Sin `real128`: los 3 tests con verdad en precisión cuádruple no se registran (`MUSCLE_HAS_REAL128`).
-**Verificado** (Linux/WSL y una RTX 5060, cc120, sp): CPU 144/144; GPU sin LTO de dispositivo, tests target 38/38 y el
+**Tests:** evaluación estricta como el contrato de `cmake/MuscleCompiler.cmake` (`-Kieee -Mnofma`) y trampas de
+operación inválida, división por cero y desborde (`-Ktrap=inv,divz,ovf`) en los tests que las piden.
+**Verificado** (Linux/WSL y una RTX 5060, cc120, sp y dp): CPU 144/144; GPU sin LTO de dispositivo, tests target 38/38 y el
 resto 17/17. El LTO de dispositivo (`-gpu=cc120,lto`) funciona y acelera 3 a 17 veces los criterios caros, pero enlazar
 el registro completo tarda más de 2 h y 40 GB: sólo con registros reducidos.
 **Consecuencias:** con nvfortran un arreglo que quien llama no mapeó no da error en la API por lotes (`pages/integration.md`);
