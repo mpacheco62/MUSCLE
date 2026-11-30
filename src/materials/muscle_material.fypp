@@ -119,6 +119,11 @@ module ${muscle_meta.material_module(MAT.name)}$
     use muscle_tensors, only : ${', '.join(tname('3D2Osym', k) for k in REAL_KINDS)}$, &
         ${', '.join(tname('3D4O3sym', k) + ', ' + tname('3D4O2sym', k) for k in REAL_KINDS)}$
     use muscle_tensors, only : ${', '.join(tname('3D2O', k) for k in REAL_KINDS)}$
+    #:if defined('MUSCLE_NVHPC')
+    ! nvfortran 26.9 rejects `.inv.` (syntax error) in the solver procedures, which import it themselves, unless the
+    ! module imports it too (PROBLEMAS)
+    use muscle_tensors, only : operator(.inv.)
+    #:endif
     #:if VISCO
     use muscle_plastic_state, only : ${', '.join('plastic_state_' + k for k in REAL_KINDS)}$
     use muscle_visco_laws, only : ${', '.join('visco_coefs_' + k for k in REAL_KINDS)}$
