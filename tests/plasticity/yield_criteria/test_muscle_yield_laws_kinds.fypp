@@ -938,7 +938,8 @@ contains
             h2 = yield_ddstress_eq_cpb06_3D_${k}$(c, s)
             call check_approx(passed, '${k}$ generic = specific (CPB06)', h1%vals, h2%vals, 0.0_${k}$)
             call check_approx(passed, '${k}$ joint = functions (von Mises)', ev_joint(v, s), ev(v, s), 0.0_${k}$)
-            call check_approx(passed, '${k}$ joint = functions (Hill48)', ev_joint(h, s), ev(h, s), 0.0_${k}$)
+            ! Within 4 eps: the same arithmetic on two paths (fast floating-point options may reorder it)
+            call check_approx(passed, '${k}$ joint = functions (Hill48)', ev_joint(h, s), ev(h, s), 4*epsilon(0.0_${k}$))
             call check_approx(passed, '${k}$ joint = functions (CPB06)', ev_joint(c, s), ev(c, s), 0.0_${k}$)
             r = ev(c, s)
             call check_approx(passed, '${k}$ joint without ddf (CPB06)', ev_joint_noddf(c, s), r(1:7), 0.0_${k}$)
@@ -976,8 +977,10 @@ contains
                 r = ev(yld_${k}$(i), s)
                 call check_approx(passed, '${k}$ joint = functions (Yld2004)', ev_joint(yld_${k}$(i), s), r, &
                                   2*epsilon(0.0_${k}$))
+                ! Within 2 eps as the joint evaluation above: bit for bit only without optimization (gfortran -O3
+                ! differs by 1 ulp)
                 call check_approx(passed, '${k}$ joint without ddf (Yld2004)', ev_joint_noddf(yld_${k}$(i), s), &
-                                  r(1:7), 0.0_${k}$)
+                                  r(1:7), 2*epsilon(0.0_${k}$))
                 call yield_stress_eq_and_derivatives_yld2004_3D_${k}$(yld_${k}$(i), s, f, d1, h1)
                 call check_approx(passed, '${k}$ joint specific = functions (Yld2004)', [f, d1%vals, h1%vals], r, &
                                   2*epsilon(0.0_${k}$))
@@ -1023,8 +1026,9 @@ contains
             ref(:, 2) = ev(h, s)
             ref(:, 3) = ev(c, s)
             do i = 1, 6
+                ! Within 4 eps: the same arithmetic on two paths (fast floating-point options may reorder it)
                 call check_approx(passed, '${k}$ point', [f(i), df(i)%vals, ddf(i)%vals], ref(:, mod(i - 1, 3) + 1), &
-                                  0.0_${k}$)
+                                  4*epsilon(0.0_${k}$))
             end do
             call check_true(passed, '${k}$ point joint flags', .not. any(joint))
         end do
@@ -1286,10 +1290,12 @@ contains
             r = ev(y, s)
             rp = ev(yp, s)
             call check_true(passed, '${k}$ Yld2004p small shear on a pressure: f > 0', rp(1) > 0.0_${k}$)
+            ! Within the conditioning of the case, eps p/tau, when larger than the tolerance: both forms carry the
+            ! leak of the pressure into L:sigma (~eps p, amplified by p/tau), different in each with FMA contractions
             e = abs(rp(1) - r(1))/(abs(r(1))*eps)
-            call measure(1, e, 'f, small shear on a pressure')
+            call measure(1, e, 'f, small shear on a pressure', abs(s%vals(1)/s%vals(4)))
             e = maxval(abs(rp(2:7) - r(2:7)))/(maxval(abs(r(2:7)))*eps)
-            call measure(2, e, 'gradient, small shear on a pressure')
+            call measure(2, e, 'gradient, small shear on a pressure', abs(s%vals(1)/s%vals(4)))
         end do
         print '(a, 4f10.2)', '  ${k}$ Yld2004p vs Yld2004 f, df, d2f, product: worst error/eps', worst
     contains
@@ -1307,12 +1313,17 @@ contains
             call check_true(passed, '${k}$ Yld2004p init status', status == STATUS_OK)
         end subroutine make_pair
 
-        subroutine measure(m, e, name)
+        subroutine measure(m, e, name, cond)
             integer, intent(in) :: m
             real(${k}$), intent(in) :: e
             character(len=*), intent(in) :: name
-            worst(m) = max(worst(m), e)
-            call check_true(passed, '${k}$ Yld2004p = Yld2004: ' // name, e <= TOL(m))
+            real(${k}$), intent(in), optional :: cond
+                !! Conditioning of the case (error bound in eps), when larger than TOL(m).
+            real(${k}$) :: t
+            t = TOL(m)
+            if (present(cond)) t = max(t, cond)
+            if (.not. present(cond)) worst(m) = max(worst(m), e)
+            call check_true(passed, '${k}$ Yld2004p = Yld2004: ' // name, e <= t)
         end subroutine measure
     end function test_yld2004p_vs_yld2004_${k}$
 

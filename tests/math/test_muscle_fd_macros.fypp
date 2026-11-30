@@ -431,7 +431,8 @@ contains
         hs = hess_${d}$_${k}$(s)
         call check_approx(passed, 'FD_HESS ' // label, hs%vals, eh, ${TOL2[k]}$_${k}$)
 
-        ! Scale of the argument (D-017.5a): accurate with scale 1, and h = rel max(|s|, scale) bit for bit
+        ! Scale of the argument (D-017.5a): accurate with scale 1, and h = rel max(|s|, scale) (the same
+        ! arithmetic: bit for bit with IEEE evaluation, within 4 eps when fast floating-point options reorder it)
         g = grad_s_${d}$_${k}$(s, 1.0_${k}$)
         call check_approx(passed, 'FD_GRAD(scale = 1) ' // label, g%vals, eg, ${TOL1[k]}$_${k}$)
         jc = jac_s_${d}$_${k}$(s, 1.0_${k}$)
@@ -441,14 +442,16 @@ contains
         call check_approx(passed, 'FD_HESS(scale = 1) ' // label, hs%vals, eh, ${TOL2[k]}$_${k}$)
         g = grad_s_${d}$_${k}$(s, 0.5_${k}$)
         g2 = grad_h_${d}$_${k}$(s, FD_STEP_CEN_2OSYM_${k}$*max(s%norm(), 0.5_${k}$))
-        call check_approx(passed, 'FD_GRAD(scale) = FD_GRAD(rel max(|s|, scale)) ' // label, g%vals, g2%vals, 0.0_${k}$)
+        call check_approx(passed, 'FD_GRAD(scale) = FD_GRAD(rel max(|s|, scale)) ' // label, g%vals, g2%vals, &
+                          4*epsilon(1.0_${k}$))
         jc = jac_s_${d}$_${k}$(s, 0.5_${k}$)
         jc2 = jac_h_${d}$_${k}$(s, FD_STEP_CEN_JAC_${k}$*max(s%norm(), 0.5_${k}$))
         call check_approx(passed, 'FD_JAC(scale) = FD_JAC(rel max(|s|, scale)) ' // label, &
-                          reshape(jc%vals, [${n*n}$]), reshape(jc2%vals, [${n*n}$]), 0.0_${k}$)
+                          reshape(jc%vals, [${n*n}$]), reshape(jc2%vals, [${n*n}$]), 4*epsilon(1.0_${k}$))
         hs = hess_s_${d}$_${k}$(s, 0.5_${k}$)
         hs2 = hess_h_${d}$_${k}$(s, FD_STEP_CEN2_${k}$*max(s%norm(), 0.5_${k}$))
-        call check_approx(passed, 'FD_HESS(scale) = FD_HESS(rel max(|s|, scale)) ' // label, hs%vals, hs2%vals, 0.0_${k}$)
+        call check_approx(passed, 'FD_HESS(scale) = FD_HESS(rel max(|s|, scale)) ' // label, hs%vals, hs2%vals, &
+                          4*epsilon(1.0_${k}$))
     end subroutine check_${d}$_${k}$
     #:endfor
     #:endfor

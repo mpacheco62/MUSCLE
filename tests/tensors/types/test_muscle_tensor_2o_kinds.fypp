@@ -316,17 +316,14 @@ contains
         #:endif
         #:endfor
 
-        ! ---- Sign of a zero double contraction (all products -0) -----------------------------
-        ! Kept from the original code: the 3D sum of products gives -0, the 2D one (Fortran
-        ! `sum`, which starts from +0) gives +0.
+        ! ---- A zero double contraction (all products -0) ---------------------------------------
+        ! Zero, of either sign: with IEEE arithmetic the 3D sum of products gives -0 and the 2D one
+        ! (Fortran `sum`, from +0) +0, but fast floating-point options (nvfortran without -Kieee)
+        ! drop the initial +0 (PROBLEMAS.md); the sign of a zero is not part of the result.
         a = ZERO
         b = -1.0_${k}$
         x = a .ddot. b
-        #:if d == '3D'
-        call check_true(passed, '0 .ddot. (-1) = -0 (3D)' // TN, x == ZERO .and. sign(1.0_${k}$, x) < ZERO)
-        #:else
-        call check_true(passed, '0 .ddot. (-1) = +0 (2D)' // TN, x == ZERO .and. sign(1.0_${k}$, x) > ZERO)
-        #:endif
+        call check_true(passed, '0 .ddot. (-1) = 0 (${d}$)' // TN, x == ZERO)
 
         ! ---- Random data (not representable) at several scales, double precision reference --
         do is = 1, size(SCALES)
@@ -441,8 +438,11 @@ contains
                 ma = gen_mat_${d}$_${k}$([2.0_${k}$, 1.0_${k}$, ZERO, ZERO, 1.0_${k}$, ZERO, ZERO, ZERO, ZERO])
             case (2)    ! zero tensor
                 ma = ZERO
-            case (3)    ! rank-1 unsymmetric in-plane block [[1,2],[3,6]]
-                ma = gen_mat_${d}$_${k}$([1.0_${k}$, 2.0_${k}$, ZERO, 3.0_${k}$, 6.0_${k}$, ZERO, ZERO, ZERO, 1.0_${k}$])
+            case (3)    ! rank-1 unsymmetric in-plane block [[1,2],[4,8]]
+                ! The pivot is 4 and the multiplier 1/4 is exact, so the second pivot 2 - 8/4 is an exact zero with or
+                ! without FMA contraction (with [[1,2],[3,6]] the multiplier 1/3 rounds and an FMA leaves a pivot of
+                ! about eps: nvfortran, ifx -xHost)
+                ma = gen_mat_${d}$_${k}$([1.0_${k}$, 2.0_${k}$, ZERO, 4.0_${k}$, 8.0_${k}$, ZERO, ZERO, ZERO, 1.0_${k}$])
             case (4)
                 #:if d == '3D'
                 ! rank 2 with all entries non-zero: row 3 = row 1 - row 2. Chosen so that the
@@ -688,7 +688,9 @@ $:test_free_generics('2O', d, k, 'test_2o_kinds_lib', 'muscle_tensor_2o', scalar
                               real(sum(abs(ra*rb)), ${k}$), 32*epsilon(ZERO))
             call check_scaled(passed, 'a .ddot. transpose(b)' // TN, a2 .ddot. transpose(b2), &
                               a3 .ddot. transpose(b3), real(sum(abs(ra*transpose(rb))), ${k}$), 32*epsilon(ZERO))
-            call check_approx(passed, 'norm(a)' // TN, a2%norm(), a3%norm(), tol=ZERO)
+            ! The same sum with exact zero terms: equal with IEEE evaluation, within 4 ulp when fast floating-point
+            ! options reorder it (gfortran -Ofast)
+            call check_approx(passed, 'norm(a)' // TN, a2%norm(), a3%norm(), tol=4*epsilon(ZERO))
             ! Different grouping of the products
             call check_scaled(passed, 'det(a)' // TN, real(a2%det(), dp), real(a3%det(), dp), &
                               det_scale(ra), TD)
@@ -723,7 +725,8 @@ $:test_free_generics('2O', d, k, 'test_2o_kinds_lib', 'muscle_tensor_2o', scalar
             if (it == 1) then
                 m = gen_mat_2D_${k}$([2.0_${k}$, 1.0_${k}$, ZERO, ZERO, 1.0_${k}$, ZERO, ZERO, ZERO, ZERO])
             else
-                m = gen_mat_2D_${k}$([1.0_${k}$, 2.0_${k}$, ZERO, 3.0_${k}$, 6.0_${k}$, ZERO, ZERO, ZERO, 1.0_${k}$])
+                ! rank-1 block with an exact multiplier (1/4): see the singular tensors of the inverse test
+                m = gen_mat_2D_${k}$([1.0_${k}$, 2.0_${k}$, ZERO, 4.0_${k}$, 8.0_${k}$, ZERO, ZERO, ZERO, 1.0_${k}$])
             end if
             a2 = from_mat_${T2}$(m)
             a3 = embed_${k}$(a2)
