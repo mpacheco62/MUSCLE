@@ -156,6 +156,7 @@ function(add_muscle_fypp_target_tests NAME SOURCE GROUP)
     string(REGEX REPLACE "\\.fypp$" "" output_base "${source_rel}")
     foreach(case IN LISTS cases)
         set(output "${MUSCLE_BINARY_DIR}/fypp/${output_base}_${case}.f90")
+        _muscle_fypp_output_name(output)
         _muscle_fypp_command("${source_abs}" "${output}" "FYPP ${source_rel} (${case})"
                              FLAGS "-DTARGET_CASE='${case}'" DEPENDS "${cases_py}" ${arg_DEPENDS})
         set_source_files_properties("${output}" PROPERTIES Fortran_PREPROCESS ON)

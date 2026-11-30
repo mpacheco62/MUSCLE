@@ -41,6 +41,8 @@ if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     set(MUSCLE_COMPILER "gnu")
 elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")
     set(MUSCLE_COMPILER "intel")
+elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "NVHPC")
+    set(MUSCLE_COMPILER "nvhpc")
 else()
     message(FATAL_ERROR "Unknown Fortran compiler ID: ${CMAKE_Fortran_COMPILER_ID}.")
 endif()
@@ -70,7 +72,35 @@ else()
     set(_muscle_gpu_build OFF)
 endif()
 
-if(MUSCLE_COMPILER STREQUAL "gnu")
+if(MUSCLE_COMPILER STREQUAL "nvhpc")
+    # Release of NVHPC defaults to -fast (no NaN/Inf/subnormal guarantees), which the library does not assume: -O3
+    string(REPLACE "-fast" "" CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}")
+    # -Munixlogical: .true. = 1 everywhere. With the default (-1) the device code of NVHPC 26.9 negates wrongly a
+    # logical that comes from a comparison (.not. gives .true. for both values; PROBLEMAS); every unit (library,
+    # tests, benchmarks) must use the same representation
+    # -Mnovect: from -O2 on, the host vectorizer of NVHPC 26.9 miscompiles unrolled straight-line code (the self
+    # dyadic product .tdotsym. a of 3D gives a_2 a_2..a_2 a_5 in components 8 to 11 instead of a_2 a_3..a_5 a_6; no
+    # -Mvect=no<x> suboption avoids it; the device code is right, PROBLEMAS)
+    # -Kieee: IEEE comparisons and NaN (without it -O3 loses the NaN of NORM_INF and rounds differently from the tests)
+    set(MUSCLE_OPT_LIBRARY -cpp -mp -fPIC -Munixlogical -Mnovect -Kieee $<$<CONFIG:Debug>:-g -O0>)
+    set(MUSCLE_LINK_LIBRARY "")
+    # The tests check IEEE behaviour (NaN, subnormals, exponent): strict IEEE, as the precise model of the ifx tests
+    set(MUSCLE_OPT_TESTS -O3 -Munixlogical -Mnovect -Kieee $<$<CONFIG:Debug>:-g>)
+    set(MUSCLE_LINK_TESTS "")
+    set(MUSCLE_OPT_BENCH -O3 -Munixlogical -Mnovect)
+    # fypp define for the workarounds of NVHPC in the templates (src/materials/muscle_material.fypp)
+    list(APPEND MUSCLE_FYPP_DEFINES MUSCLE_NVHPC)
+    set(MUSCLE_FLAG_NO_INLINE -Mnoinline)
+    set(MUSCLE_FLAGS_HOST_OFFLOAD "")
+    set(MUSCLE_FLAG_FPE_TRAPS "")
+    # -Msyntax-only (nvfortran has no -fsyntax-only: "Unknown switch")
+    set(MUSCLE_FLAGS_COMPILE_FAIL -Msyntax-only)
+    set(MUSCLE_FLAG_INCLUDE -I)
+    # NVFORTRAN-S-0155-Attempt to use private component: <name>, or NVFORTRAN-S-1226-Using structure constructor for
+    # type with private components: <name> (lower case; not "PRIVATE")
+    set(MUSCLE_COMPILE_FAIL_PASS "Attempt to use private component|structure constructor for type with private components")
+    set(MUSCLE_COMPILE_FAIL_FAIL "Unable to open MODULE")
+elseif(MUSCLE_COMPILER STREQUAL "gnu")
     set(MUSCLE_OPT_LIBRARY
         -c -cpp -fopenmp -fPIC -mcmodel=medium
         $<$<CONFIG:Debug>:-g -O0 -Wall -Wextra -Wimplicit-interface -Wsurprising -fcheck=all -fbacktrace -ffpe-trap=zero,overflow,invalid>

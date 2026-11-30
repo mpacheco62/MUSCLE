@@ -129,6 +129,19 @@ function(_muscle_fypp_command SOURCE_ABS OUTPUT COMMENT)
 endfunction()
 
 
+# _muscle_fypp_output_name(<var>): with nvfortran, replaces the base name of the generated file in <var> by a short
+# hash of its path (fort2 of NVHPC 26.9 crashes on some files whose base name, with the `.f90-pp` suffix of the CMake
+# preprocessing, has 31 characters or more: PROBLEMAS). The module names do not change; other compilers keep the names.
+function(_muscle_fypp_output_name VAR)
+    if(CMAKE_Fortran_COMPILER_ID STREQUAL "NVHPC")
+        get_filename_component(dir "${${VAR}}" DIRECTORY)
+        string(MD5 hash "${${VAR}}")
+        string(SUBSTRING "${hash}" 0 10 hash)
+        set(${VAR} "${dir}/f${hash}.f90" PARENT_SCOPE)
+    endif()
+endfunction()
+
+
 function(muscle_fypp_preprocess OUT_VAR)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "DEPENDS")
     set(generated)
@@ -136,6 +149,7 @@ function(muscle_fypp_preprocess OUT_VAR)
         _muscle_fypp_source("${source}" source_abs source_rel)
         string(REGEX REPLACE "\\.fypp$" ".f90" output_rel "${source_rel}")
         set(output "${MUSCLE_BINARY_DIR}/fypp/${output_rel}")
+        _muscle_fypp_output_name(output)
         _muscle_fypp_command("${source_abs}" "${output}" "FYPP ${source_rel}" DEPENDS ${arg_DEPENDS})
         list(APPEND generated "${output}")
     endforeach()
@@ -224,6 +238,7 @@ function(muscle_add_materials TARGET TEMPLATE)
     set(generated)
     foreach(name IN LISTS materials)
         set(output "${MUSCLE_BINARY_DIR}/fypp/${template_dir}/muscle_mat_${name}.f90")
+        _muscle_fypp_output_name(output)
         _muscle_fypp_command("${template_abs}" "${output}" "FYPP ${template_rel} (material ${name})"
                              FLAGS "-DMUSCLE_MATERIAL='${name}'" ${registry_flags}
                              DEPENDS "${registry}" ${bodies} ${arg_DEPENDS})
