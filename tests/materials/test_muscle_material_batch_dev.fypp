@@ -144,11 +144,11 @@ contains
         ! Device memory and its Fortran views
         #:for v in XS
         type(c_ptr) :: c_${v}$
-        real(${k}$), pointer :: d_${v}$(:, :)
+        real(${k}$), pointer, contiguous :: d_${v}$(:, :)
         #:endfor
         type(c_ptr) :: c_hn, c_hb, c_sb, c_tb, c_stb, c_itb, c_idx
-        real(${k}$), pointer :: d_hn(:, :), d_hb(:, :), d_sb(:, :), d_tb(:, :, :)
-        integer, pointer :: d_stb(:), d_itb(:), d_idx(:)
+        real(${k}$), pointer, contiguous :: d_hn(:, :), d_hb(:, :), d_sb(:, :), d_tb(:, :, :)
+        integer, pointer, contiguous :: d_stb(:), d_itb(:), d_idx(:)
         real(${k}$) :: a
         integer :: i, step
         logical :: plastic

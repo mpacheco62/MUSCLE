@@ -164,6 +164,11 @@ Intel GPU (test `materials-mat_batch_dev_<material>_<kind>`: same results as the
 the device tolerance). OpenMP 6.0 deprecates the `alloc` modifier of `map(present, alloc: ...)` in
 favour of `storage`; the library keeps `alloc` while the compilers do not accept `storage`.
 
+nvfortran (NVHPC 26.9) accepts neither the `present` modifier nor `has_device_addr`: built with it, the library uses
+`map(alloc: ...)` for the mapped arrays and `is_device_ptr` for the device memory of the `_dev` variant. The call is the
+same, but an array the caller forgot to map is not reported: the loop works on a fresh, uninitialized device copy and
+its results never reach the caller's array. Map every array argument before the call.
+
 ## Abaqus (UMAT)
 
 Skeleton, not compiled nor tested against Abaqus. `<name>` is a material of the registry with a

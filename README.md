@@ -354,12 +354,15 @@ Options:
 | `MUSCLE_GPU` | Compiler | What you need installed |
 |--------------|----------|-------------------------|
 | `NVPTX` | GNU Fortran | GCC built with the nvptx offload backend (e.g. the distribution package `gcc-<version>-offload-nvptx`) |
+| `NVPTX` | NVIDIA `nvfortran` | The NVIDIA HPC SDK (verified with 26.9 on an RTX 5060, `-DMUSCLE_GPU_ARCH=cc120`; default `ccnative`) |
 | `AMDGCN` | GNU Fortran | GCC built with the amdgcn offload backend (`gcc-<version>-offload-amdgcn`) |
 | `SPIR64` | Intel `ifx` | oneAPI with its environment loaded (`source /opt/intel/oneapi/setvars.sh`; Windows: `setvars.bat`) and the Intel GPU driver (Level Zero) |
 
 ```bash
 # NVIDIA (gfortran with nvptx offload)
 cmake -S . -B build-nvptx -G Ninja -DCMAKE_BUILD_TYPE=Release -DMUSCLE_GPU=NVPTX
+# NVIDIA (nvfortran of the NVIDIA HPC SDK)
+cmake -S . -B build-nvhpc -G Ninja -DCMAKE_BUILD_TYPE=Release -DMUSCLE_GPU=NVPTX -DMUSCLE_GPU_ARCH=cc120 \n      -DCMAKE_Fortran_COMPILER=nvfortran -DCMAKE_C_COMPILER=nvc -DBLA_VENDOR=NVHPC
 # Intel GPU (ifx)
 source /opt/intel/oneapi/setvars.sh
 cmake -S . -B build-spir64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DMUSCLE_GPU=SPIR64 \
