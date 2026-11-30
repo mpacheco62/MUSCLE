@@ -44,9 +44,12 @@ module test_mat_smoke_cases
     !! - near F = I (dp, finite strain materials): elastic steps at strains of 1e-8 to 1e-6 with
     !!   \( \sigma = \mathbb{C}:\varepsilon \) to first order in the strain;
     !! - `mat_unpack_<name>` followed by `mat_pack_<name>` gives back an arbitrary history array bit for bit;
-    !! - the point API without the tangent gives the same bits as the one with the tangent;
-    !! - the batch API `muscle_update_<name>` (with and without tangent) gives bit for bit the point API
-    !!   on every point of a batch with elastic and plastic points.
+    !! - the point API without the tangent gives the result of the one with the tangent;
+    !! - the batch API `muscle_update_<name>` (with and without tangent) gives the point API on every point
+    !!   of a batch with elastic and plastic points.
+    !!
+    !! The same computation by two paths is compared up to `FEW_EPS` epsilon (`close_<k>`), statuses and
+    !! iterations exactly.
     use muscle_kinds, only : ${', '.join(REAL_KINDS)}$
     use muscle_status, only : STATUS_OK
     use muscle_visco_laws, only : ${', '.join('visco_coefs_' + k for k in REAL_KINDS)}$
@@ -71,6 +74,11 @@ module test_mat_smoke_cases
     integer, parameter :: NPTS = 3
         !! Points of the batch: the elastic strain times 1, 40 and 150 (`SCALE`).
 
+    integer, parameter :: FEW_EPS = 32
+        !! Epsilons of the kind allowed between two paths of the same computation (`close_<k>`): the stress of a
+        !! return mapping amplifies the rounding of the plastic strain by about E |eps_p| / |sigma| [measured 18
+        !! with ifx -ipo, kin_ul_pz_vm_bilinear sp; a wrong input differs by 1e-3 or more].
+
 contains
 
     subroutine run_all()
@@ -83,12 +91,18 @@ contains
     end subroutine run_all
     #:for k in REAL_KINDS
 
-    elemental logical function same_${k}$(a, b)
-        !! Same value, or both NaN (the sign and payload of a NaN depend on the order of the operands).
-        real(${k}$), intent(in) :: a, b
+    pure logical function close_${k}$(a, b)
+        !! `a` equal to `b` up to `FEW_EPS` epsilon of the scale max|b| (or both NaN, whose sign and payload depend on
+        !! the order of the operands): the same computation by two paths. One compiled kernel gives the same bits, but
+        !! a compiler may specialize the kernel per call with a fast floating point model (ifx -ipo with its default
+        !! model) and round a few epsilon apart; a wrong input (a parameter, a point, the layout of the tangent)
+        !! changes the result by orders of magnitude.
+        real(${k}$), intent(in) :: a(:), b(:)
+        real(${k}$) :: s
 
-        same_${k}$ = a == b .or. (a /= a .and. b /= b)
-    end function same_${k}$
+        s = maxval(abs(b), mask = b == b)
+        close_${k}$ = all(a == b .or. (a /= a .and. b /= b) .or. abs(a - b) <= FEW_EPS*epsilon(1.0_${k}$)*s)
+    end function close_${k}$
     #:for MAT in MATS
     #:set NP = muscle_meta.material_nprops(MAT.name)
     #:set NS = muscle_meta.material_nstate(MAT.name)
@@ -154,12 +168,12 @@ contains
         end do
         hn = 0.0_${k}$
 
-        ! Point API, with and without the tangent: the same bits
+        ! Point API, with and without the tangent: the same result
         do p = 1, NPTS
             call ${POINT}$(mat, ${XP('p')}$, ${DT}$, ${CO}$hn(p, :), hp(p, :), sp_(p, :), stp(p), itp(p), tp(p, :, :))
             call ${POINT}$(mat, ${XP('p')}$, ${DT}$, ${CO}$hn(p, :), h1, s1, st, it1)
             call check_true(passed, '${L}$: point API without tangent == with tangent', &
-                all(same_${k}$(h1, hp(p, :))) .and. all(same_${k}$(s1, sp_(p, :))) .and. st == stp(p) .and. it1 == itp(p))
+                close_${k}$(h1, hp(p, :)) .and. close_${k}$(s1, sp_(p, :)) .and. st == stp(p) .and. it1 == itp(p))
         end do
 
         #:if MAT.vp not in NO_ELASTIC_DOMAIN
@@ -205,11 +219,11 @@ contains
 
         ! Batch API == point API on every point, with and without tangent
         call ${BATCH}$(mat, ${'xn, x' if FIN else 'x'}$, ${DT}$, hn, hb, sb, stb, itb, tb)
-        call check_true(passed, '${L}$: batch with tangent == point API', all(same_${k}$(hb, hp)) &
-            .and. all(same_${k}$(sb, sp_)) .and. all(same_${k}$(tb, tp)) .and. all(stb == stp) .and. all(itb == itp))
+        call check_true(passed, '${L}$: batch with tangent == point API', close_${k}$([hb], [hp]) &
+            .and. close_${k}$([sb], [sp_]) .and. close_${k}$([tb], [tp]) .and. all(stb == stp) .and. all(itb == itp))
         call ${BATCH}$(mat, ${'xn, x' if FIN else 'x'}$, ${DT}$, hn, hb, sb, stb, itb)
-        call check_true(passed, '${L}$: batch without tangent == point API', all(same_${k}$(hb, hp)) &
-            .and. all(same_${k}$(sb, sp_)) .and. all(stb == stp) .and. all(itb == itp))
+        call check_true(passed, '${L}$: batch without tangent == point API', close_${k}$([hb], [hp]) &
+            .and. close_${k}$([sb], [sp_]) .and. all(stb == stp) .and. all(itb == itp))
     end subroutine run_${MAT.name}$_${k}$
     #:endfor
     #:endfor

@@ -7,13 +7,16 @@ program test_mat_batch_openmp
     !! equivalent of the historical test_muscle_openmp.f90 of the OO solvers (closest point, von Mises,
     !! Swift hardening, 10000 points). Material `cp_vm_swift` (E = 200000, nu = 0.3, Swift k = 500,
     !! e0 = 1e-3, n = 0.2, as the OO test); every point is computed sequentially with the point kernel
-    !! and with `muscle_update_cp_vm_swift` on 1, 2 and 4 OpenMP threads, which must give the same bits
-    !! (stress, history, tangent, status, iterations). Two load sets: the uniaxial strain xx = 0.005 of
+    !! and with `muscle_update_cp_vm_swift` on 1, 2 and 4 OpenMP threads, which must give the same result
+    !! (stress, history and tangent up to `FEW_EPS` epsilon of the largest value of each, status and iterations
+    !! exact: a compiler may specialize the kernel per call with a fast floating point model).
+    !! Two load sets: the uniaxial strain xx = 0.005 of
     !! the OO test at every point (plastic) and a ramp from 0 to 1e-2 (elastic and plastic points).
     !! With MUSCLE_GPU the batch runs on data mapped beforehand (`target enter data`, the contract of
     !! the batch API) and, if the target region runs on a device, the real outputs of each point are
-    !! compared with `check_target` (TOL_DEVICE_<k> relative to the point; statuses and iterations exact)
-    !! instead of bit for bit.
+    !! compared with `check_target` (TOL_DEVICE_<k> relative to the point; statuses exact, iterations within
+    !! one: an iterate on the stopping tolerance may take one more or less with another rounding) instead of
+    !! bit for bit.
     use omp_lib, only : omp_set_num_threads, omp_get_max_threads, omp_get_num_threads
     use muscle_kinds, only : ${', '.join(REAL_KINDS)}$
     use muscle_status, only : STATUS_OK
@@ -26,6 +29,8 @@ program test_mat_batch_openmp
     implicit none
 
     logical :: passed, device
+    integer, parameter :: FEW_EPS = 32
+        !! Epsilons of the kind allowed between the batch and the sequential point kernel (as in the smoke test).
 
     passed = .true.
     device = target_on_device()
@@ -125,8 +130,9 @@ contains
                 !$omp target update from(hb, sb, tb, stb, itb)
                 #:endif
                 if (device) then
-                    call check_true(passed, 'batch == sequential: status and iterations (${k}$)', all(stb == str) &
-                        .and. all(itb == itr))
+                    call check_true(passed, 'batch == sequential: status (${k}$)', all(stb == str))
+                    call check_true(passed, 'batch == sequential: iterations within one (${k}$)', &
+                        all(abs(itb - itr) <= 1))
                     ! Points along the second dimension for check_target (allocatable copies: N is large)
                     got = transpose(sb)
                     ref = transpose(sr)
@@ -134,12 +140,20 @@ contains
                     got = transpose(hb)
                     ref = transpose(hr)
                     call check_target(passed, 'batch == sequential: history (${k}$)', got, ref, device)
-                    got = transpose(reshape(tb, [N, 36]))
-                    ref = transpose(reshape(tr, [N, 36]))
+                    ! Column by column: transpose(reshape(tb, [N, 36])) is two temporaries of N*36 values on the stack
+                    ! with ifx, and with -ipo the frame of the program passes the 8 MB of the default stack
+                    deallocate(got, ref)
+                    allocate(got(36, N), ref(36, N))
+                    do i = 1, N
+                        got(:, i) = reshape(tb(i, :, :), [36])
+                        ref(:, i) = reshape(tr(i, :, :), [36])
+                    end do
                     call check_target(passed, 'batch == sequential: tangent (${k}$)', got, ref, device)
                 else
-                    call check_true(passed, 'batch == sequential, bit for bit (${k}$)', all(stb == str) &
-                        .and. all(itb == itr) .and. all(sb == sr) .and. all(hb == hr) .and. all(tb == tr))
+                    call check_true(passed, 'batch == sequential (${k}$)', all(stb == str) .and. all(itb == itr) &
+                        .and. all(abs(sb - sr) <= FEW_EPS*epsilon(1.0_${k}$)*maxval(abs(sr))) &
+                        .and. all(abs(hb - hr) <= FEW_EPS*epsilon(1.0_${k}$)*maxval(abs(hr))) &
+                        .and. all(abs(tb - tr) <= FEW_EPS*epsilon(1.0_${k}$)*maxval(abs(tr))))
                 end if
             end do
             #:if defined('MUSCLE_GPU')
