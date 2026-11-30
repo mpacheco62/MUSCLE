@@ -103,7 +103,16 @@
 #:def lu_inverse_body_loops(rk, kappa=False)
         integer :: ipiv(N), i, j, k, p
         real(${rk}$) :: r, tmp, ajj, s, work(N)
+        #:if kappa
+        real(${rk}$) :: anrm
+        #:endif
 
+        #:if kappa
+        ! |A|_inf before the factorization, not with |inv(A)|_inf at the end (the same product as COND_INF):
+        ! nvfortran 26.9 with device LTO computed it wrong there after a sum(abs(...)) of the same matrix in the
+        ! caller (PROBLEMAS)
+        if (present(KAPPA)) anrm = NORM_INF_${rk}$(A)
+        #:endif
         AINV = A
         ! --- 1. factorization P A = L U ---
         $:lu_factor(rk, 'AINV')
@@ -151,7 +160,7 @@
             end if
         end do
         #:if kappa
-        if (present(KAPPA)) KAPPA = COND_INF_${rk}$(A, AINV)
+        if (present(KAPPA)) KAPPA = anrm * NORM_INF_${rk}$(AINV)
         #:endif
 #:enddef
 

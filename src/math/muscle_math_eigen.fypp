@@ -138,7 +138,7 @@ contains
             !! Eigenvectors, column a belongs to lam(a)
 
         real(${k}$), parameter :: THIRD = 1.0_${k}$/3.0_${k}$
-        real(${k}$) :: x(6), m, amax, d(3,3), l(3), w(3), tr, de, dd, ee, ff, c1, c0, p, q, sqrt_p, phi, c, sn
+        real(${k}$) :: x(6), m, d(3,3), l(3), w(3), tr, de, dd, ee, ff, c1, c0, p, q, sqrt_p, phi, c, sn
         real(${k}$) :: r1(3), r2(3), r3(3), x1(3), x2(3), x3(3), ca(3), n1, n2, n3, na
         real(${k}$) :: u(3), wv(3), du(3), dw(3), pp, pq, pr, diff, theta, tg, cs, si, la
         real(${k}$) :: va(3), vb(3), vc(3), lb, lc, lav
@@ -149,18 +149,19 @@ contains
         m = (T%vals(1) + T%vals(2) + T%vals(3))*THIRD
         x = T%vals
         x(1:3) = x(1:3) - m
-        amax = maxval(abs(x))
         V = 0.0_${k}$
         V(1,1) = 1.0_${k}$
         V(2,2) = 1.0_${k}$
         V(3,3) = 1.0_${k}$
-        ! (sum, not amax: maxval skips a NaN when another entry is finite, and the NaN must reach lam)
+        ! (sum, not maxval: maxval skips a NaN when another entry is finite, and the NaN must reach lam)
         if (sum(abs(x)) == 0.0_${k}$) then
             ! A multiple of the identity: any orthonormal basis is an eigenbasis
             lam = m
             return
         end if
-        e = fp_exponent(amax)
+        ! The largest entry as an expression, not a named local: nvfortran 26.9 without device LTO drops the
+        ! computation of a local set by maxval whose only use is this argument and passes it unset (PROBLEMAS)
+        e = fp_exponent(maxval(abs(x)))
         x = fp_scale(x, -e)
         d(1,:) = [x(1), x(4), x(6)]
         d(2,:) = [x(4), x(2), x(5)]
