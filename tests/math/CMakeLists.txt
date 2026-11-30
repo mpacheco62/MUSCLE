@@ -29,7 +29,7 @@ add_muscle_fypp_test(math_eigen_eigenvals test_muscle_math_eigen_eigenvals.fypp 
 # spectral_hessian against its documented formula for arbitrary phi_a, phi_ab
 add_muscle_fypp_test(math_spectral_cases test_muscle_math_spectral_derivs_cases.fypp WITHOUT_DP)
 set(fpe_tests test_math_spectral_kinds test_math_eigen_eigenvals test_math_spectral_cases)
-# Both need real128 (MUSCLE_HAS_REAL128, tests/CMakeLists.txt):
+# Both need real128 (MUSCLE_HAS_REAL128, cmake/MuscleCompiler.cmake):
 # - eigenprojections / eigenvals_refined (on spectral_decomposition, D-032) against a quad precision truth
 #   (known eigenvalues and rotation): eigenvalues, each projection within eps/gap, sums and orthogonality;
 # - polar_rotation (F = R0 Q diag(s) Q^T, quad truth) and log_divided_difference (quad formula, both sides of the

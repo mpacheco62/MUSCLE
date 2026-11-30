@@ -11,7 +11,7 @@ endif()
 # the geometric terms of the spatial tangent of every kinematics, the material parts of the logarithmic and
 # Euler-Almansi spatial tangents (Daleckii-Krein; the truth checked against finite differences), on distinct,
 # nearly repeated (log series) and dropped eigenvalues of C, and Hencky strains near the identity (D-032). It replaces the former reference test
-# kin_golden (plan R, tests/mutations/kin.toml). It needs real128 (MUSCLE_HAS_REAL128, tests/CMakeLists.txt).
+# kin_golden (plan R, tests/mutations/kin.toml). It needs real128 (MUSCLE_HAS_REAL128, cmake/MuscleCompiler.cmake).
 if(MUSCLE_HAS_REAL128)
     add_muscle_fypp_test(kin_finite test_muscle_kin_finite.fypp)
 endif()

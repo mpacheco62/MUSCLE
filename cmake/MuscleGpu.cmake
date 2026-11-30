@@ -4,8 +4,9 @@
 # GPU build of MUSCLE (OpenMP offload, D-005, D-019).
 #
 #   MUSCLE_GPU       OFF (default), NVPTX, AMDGCN or SPIR64
-#   MUSCLE_GPU_ARCH  device architecture; empty: the default of the target (NVPTX: the compiler
-#                    default, portable PTX compiled at load time; AMDGCN: gfx90a; SPIR64: JIT)
+#   MUSCLE_GPU_ARCH  device architecture; empty: the default of the target (NVPTX with gfortran: the compiler
+#                    default, portable PTX compiled at load time; with nvfortran: ccnative; AMDGCN: gfx90a;
+#                    SPIR64: JIT)
 #
 # With a target other than OFF:
 # - the fypp define MUSCLE_GPU is appended to MUSCLE_FYPP_DEFINES: @:DEVICE() expands to
@@ -30,7 +31,7 @@ include_guard(GLOBAL)
 set(MUSCLE_GPU "OFF" CACHE STRING "OpenMP offload target of the kernels: OFF, NVPTX, AMDGCN or SPIR64")
 set_property(CACHE MUSCLE_GPU PROPERTY STRINGS OFF NVPTX AMDGCN SPIR64)
 set(MUSCLE_GPU_ARCH "" CACHE STRING
-    "Device architecture for MUSCLE_GPU (e.g. sm_80, gfx90a); empty: the default of the target")
+    "Device architecture for MUSCLE_GPU (e.g. sm_80 or cc120 with nvfortran, gfx90a); empty: the default of the target")
 string(TOUPPER "${MUSCLE_GPU}" _muscle_gpu)
 
 set(MUSCLE_GPU_COMPILE_OPTIONS)
@@ -53,8 +54,9 @@ if(_muscle_gpu STREQUAL "NVPTX" AND CMAKE_Fortran_COMPILER_ID STREQUAL "NVHPC")
     set(_muscle_gpu_hint "check the NVIDIA HPC SDK and the -gpu target")
 elseif(_muscle_gpu STREQUAL "NVPTX" OR _muscle_gpu STREQUAL "AMDGCN")
     if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
-        message(FATAL_ERROR "MUSCLE: MUSCLE_GPU=${MUSCLE_GPU} needs gfortran (GNU); the Fortran compiler is "
-                            "${CMAKE_Fortran_COMPILER_ID} (${CMAKE_Fortran_COMPILER}). Use MUSCLE_GPU=SPIR64 with ifx.")
+        message(FATAL_ERROR "MUSCLE: MUSCLE_GPU=${MUSCLE_GPU} needs gfortran (GNU; NVPTX also nvfortran); the Fortran "
+                            "compiler is ${CMAKE_Fortran_COMPILER_ID} (${CMAKE_Fortran_COMPILER}). Use MUSCLE_GPU=SPIR64 "
+                            "with ifx.")
     endif()
     if(_muscle_gpu STREQUAL "NVPTX")
         set(_muscle_gpu_triple "nvptx-none")
@@ -87,7 +89,8 @@ elseif(_muscle_gpu STREQUAL "NVPTX" OR _muscle_gpu STREQUAL "AMDGCN")
 elseif(_muscle_gpu STREQUAL "SPIR64")
     if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")
         message(FATAL_ERROR "MUSCLE: MUSCLE_GPU=SPIR64 needs ifx (IntelLLVM); the Fortran compiler is "
-                            "${CMAKE_Fortran_COMPILER_ID} (${CMAKE_Fortran_COMPILER}). Use NVPTX or AMDGCN with gfortran.")
+                            "${CMAKE_Fortran_COMPILER_ID} (${CMAKE_Fortran_COMPILER}). Use NVPTX with gfortran or "
+                            "nvfortran, AMDGCN with gfortran.")
     endif()
     if(NOT _muscle_gpu_arch STREQUAL "")
         message(FATAL_ERROR "MUSCLE: MUSCLE_GPU_ARCH is not used with SPIR64 (JIT compilation); leave it empty.")

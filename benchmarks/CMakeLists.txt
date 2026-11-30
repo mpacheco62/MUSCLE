@@ -32,11 +32,12 @@ endfunction()
 
 # Plan C, phase F0 (docs/fypp/PLAN_ESPECTRAL.md): accuracy against a quad-precision truth and cost of the
 # spectral decompositions of muscle_math_eigen and of the candidates of math/spectral_candidates.fypp
-if(_muscle_bench_dp)
+if(_muscle_bench_dp AND MUSCLE_HAS_REAL128)
     set(_bench_spectral)
     foreach(_src bench_spectral_candidates bench_spectral)
         _muscle_fypp_source("${CMAKE_CURRENT_SOURCE_DIR}/math/${_src}.fypp" _src_abs _src_rel)
         set(_out "${MUSCLE_BINARY_DIR}/fypp/benchmarks/math/${_src}.f90")
+        _muscle_fypp_output_name(_out)
         _muscle_fypp_command("${_src_abs}" "${_out}" "FYPP ${_src_rel}"
                              DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/math/spectral_candidates.fypp")
         list(APPEND _bench_spectral "${_out}")
@@ -55,22 +56,26 @@ if(NOT MUSCLE_MATERIALS)
         # the kinematics), one thread
         _muscle_fypp_source("${CMAKE_CURRENT_SOURCE_DIR}/math/bench_kin_kernel.fypp" _kin_abs _kin_rel)
         set(_kin_out "${MUSCLE_BINARY_DIR}/fypp/benchmarks/math/bench_kin_kernel.f90")
+        _muscle_fypp_output_name(_kin_out)
         _muscle_fypp_command("${_kin_abs}" "${_kin_out}" "FYPP ${_kin_rel}")
         add_muscle_benchmark(kin_kernel "${_kin_out}")
     endif()
 
-    # Accuracy against a quad-precision truth and cost of the small dense inverses and lu_solve
-    # (with the candidate algorithms of math/linalg_candidates.fypp, a module of its own)
-    set(_bench_linalg)
-    foreach(_src linalg_candidates bench_linalg)
-        _muscle_fypp_source("${CMAKE_CURRENT_SOURCE_DIR}/math/${_src}.fypp" _src_abs _src_rel)
-        set(_out "${MUSCLE_BINARY_DIR}/fypp/benchmarks/math/${_src}.f90")
-        _muscle_fypp_command("${_src_abs}" "${_out}" "FYPP ${_src_rel}"
-                             DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/math/linalg_candidates.fypp")
-        list(APPEND _bench_linalg "${_out}")
-    endforeach()
-    add_muscle_benchmark(linalg ${_bench_linalg})
-    set_source_files_properties(${_bench_linalg} PROPERTIES Fortran_PREPROCESS ON)
+    if(MUSCLE_HAS_REAL128)
+        # Accuracy against a quad-precision truth and cost of the small dense inverses and lu_solve
+        # (with the candidate algorithms of math/linalg_candidates.fypp, a module of its own)
+        set(_bench_linalg)
+        foreach(_src linalg_candidates bench_linalg)
+            _muscle_fypp_source("${CMAKE_CURRENT_SOURCE_DIR}/math/${_src}.fypp" _src_abs _src_rel)
+            set(_out "${MUSCLE_BINARY_DIR}/fypp/benchmarks/math/${_src}.f90")
+            _muscle_fypp_output_name(_out)
+            _muscle_fypp_command("${_src_abs}" "${_out}" "FYPP ${_src_rel}"
+                                 DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/math/linalg_candidates.fypp")
+            list(APPEND _bench_linalg "${_out}")
+        endforeach()
+        add_muscle_benchmark(linalg ${_bench_linalg})
+        set_source_files_properties(${_bench_linalg} PROPERTIES Fortran_PREPROCESS ON)
+    endif()
 
     # Batch of small dense inverses on the device (library vs the candidates of math/linalg_candidates.fypp), only
     # with an offload target (MUSCLE_GPU)
@@ -80,6 +85,7 @@ if(NOT MUSCLE_MATERIALS)
             _muscle_fypp_source("${CMAKE_CURRENT_SOURCE_DIR}/${_src}.fypp" _src_abs _src_rel)
             get_filename_component(_name "${_src}" NAME)
             set(_out "${MUSCLE_BINARY_DIR}/fypp/benchmarks/gpu_linalg/${_name}.f90")
+            _muscle_fypp_output_name(_out)
             _muscle_fypp_command("${_src_abs}" "${_out}" "FYPP ${_src_rel}"
                                  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/math/linalg_candidates.fypp")
             list(APPEND _bench_linalg_gpu "${_out}")
@@ -106,6 +112,7 @@ if(NOT MUSCLE_MATERIALS)
     _muscle_fypp_source("${_bench_dir}/bench_batch_gpu.fypp" _bench_abs _bench_rel)
     foreach(_case IN LISTS _bench_cases)
         set(_out "${MUSCLE_BINARY_DIR}/fypp/benchmarks/gpu/bench_batch_gpu_${_case}.f90")
+        _muscle_fypp_output_name(_out)
         _muscle_fypp_command("${_bench_abs}" "${_out}" "FYPP ${_bench_rel} (${_case})"
                              FLAGS "-DBENCH_CASE='${_case}'"
                              DEPENDS "${_bench_dir}/bench_cases.py"
