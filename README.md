@@ -101,6 +101,7 @@ Tested toolchain (Linux; on Windows, every test passes with GNU Fortran 16.2 of 
 |------|---------|-------|
 | GNU Fortran | 15.2 | CPU build and every test (`sp;dp`, Debug); NVPTX and AMDGCN offload builds compile and link (not run on NVIDIA/AMD hardware) |
 | Intel `ifx` (oneAPI) | 2026.2 | SPIR64 offload build; target tests run on an Intel UHD 770 GPU (some cases excluded by IGC bugs, `tools/gpu_skip_tests.sh`) |
+| NVIDIA `nvfortran` (HPC SDK) | 26.9 | CPU build (every test but the 3 that need `real128`) and NVPTX offload build; target tests run on an RTX 5060 (D-057) |
 | CMake | 4.2 (3.20+ required) | |
 | Ninja | 1.13 | |
 | FYPP | 3.1 and 3.3 | |

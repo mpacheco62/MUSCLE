@@ -2363,3 +2363,24 @@ CPB06ex2 y Yld2004 espectral da resultados correctos (los erróneos venían de e
 `yld2004p` en la rama sumaba con secciones de arreglos y bucles con índice variable: 5 376 bytes de memoria privada y 115 a
 143 ms; con las sumas desenrolladas término a término, 0 bytes y los tiempos de la tabla. `closest_point_cg` con `yld2004p`
 (42,9) sigue más lento que en el experimento (30,7): hipótesis, no medida, el cuarto exponente (kernel de 49 600 a 57 700).
+
+## D-057 — nvfortran (NVIDIA HPC SDK) como compilador soportado, en CPU y con offload a GPU NVIDIA (2026-12-01)
+
+**Estado:** Aceptada (decisión del usuario, 2026-12-01; trabajo de la rama de prueba `perf/tensors-compilers`).
+**Contexto:** D-005 descartó OpenACC y CUDA Fortran, atados a un fabricante. nvfortran también compila OpenMP offload
+estándar: con él la misma fuente corre en una GPU NVIDIA con tiempos representativos (gfortran nvptx es 10 a 25 veces más
+lento que la Intel UHD 770, D-053).
+**Decisión:** nvfortran 26.9 es un tercer compilador soportado, en CPU (`-DCMAKE_Fortran_COMPILER=nvfortran
+-DCMAKE_C_COMPILER=nvc -DBLA_VENDOR=NVHPC`) y con `MUSCLE_GPU=NVPTX` (`-mp=gpu -gpu=<arch>`). No cambia D-005: sólo OpenMP
+estándar en la fuente; lo propio de nvfortran son banderas (`cmake/MuscleCompiler.cmake`, `cmake/MuscleGpu.cmake`), las
+cláusulas OpenMP 5.0 de `BATCH_LOOP` con el define `MUSCLE_GPU_NVHPC` y rodeos de sus errores en el código, cada uno en el
+registro de soluciones provisionales de PROBLEMAS.
+**Banderas:** Release sin `-fast` (la biblioteca no supone sus garantías de no NaN/Inf/subnormales); `-Munixlogical` en
+todas las unidades (con la representación por defecto el código de dispositivo niega mal un lógico que viene de una
+comparación); `-Mnovect` (el vectorizador de host reenrolla código desenrollado y se equivoca); `-Kieee` (comparaciones y
+NaN IEEE). Sin `real128`: los 3 tests con verdad en precisión cuádruple no se registran (`MUSCLE_HAS_REAL128`).
+**Verificado** (Linux/WSL y una RTX 5060, cc120, sp): CPU 144/144; GPU sin LTO de dispositivo, tests target 38/38 y el
+resto 17/17. El LTO de dispositivo (`-gpu=cc120,lto`) funciona y acelera 3 a 17 veces los criterios caros, pero enlazar
+el registro completo tarda más de 2 h y 40 GB: sólo con registros reducidos.
+**Consecuencias:** con nvfortran un arreglo que quien llama no mapeó no da error en la API por lotes (`pages/integration.md`);
+UDTIO apagado; cada rodeo se revisa al cambiar de versión del compilador.
