@@ -316,14 +316,17 @@ contains
         #:endif
         #:endfor
 
-        ! ---- A zero double contraction (all products -0) ---------------------------------------
-        ! Zero, of either sign: with IEEE arithmetic the 3D sum of products gives -0 and the 2D one
-        ! (Fortran `sum`, from +0) +0, but fast floating-point options (nvfortran without -Kieee)
-        ! drop the initial +0 (PROBLEMAS.md); the sign of a zero is not part of the result.
+        ! ---- Sign of a zero double contraction (all products -0) -----------------------------
+        ! Kept from the original code: the 3D sum of products gives -0, the 2D one (Fortran
+        ! `sum`, which starts from +0) gives +0.
         a = ZERO
         b = -1.0_${k}$
         x = a .ddot. b
-        call check_true(passed, '0 .ddot. (-1) = 0 (${d}$)' // TN, x == ZERO)
+        #:if d == '3D'
+        call check_true(passed, '0 .ddot. (-1) = -0 (3D)' // TN, x == ZERO .and. sign(1.0_${k}$, x) < ZERO)
+        #:else
+        call check_true(passed, '0 .ddot. (-1) = +0 (2D)' // TN, x == ZERO .and. sign(1.0_${k}$, x) > ZERO)
+        #:endif
 
         ! ---- Random data (not representable) at several scales, double precision reference --
         do is = 1, size(SCALES)

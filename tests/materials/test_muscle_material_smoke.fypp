@@ -96,13 +96,28 @@ contains
         !! the order of the operands): the same computation by two paths. One compiled kernel gives the same bits, but
         !! a compiler may specialize the kernel per call with a fast floating point model (ifx -ipo with its default
         !! model) and round a few epsilon apart; a wrong input (a parameter, a point, the layout of the tangent)
-        !! changes the result by orders of magnitude.
+        !! changes the result by orders of magnitude. One scale for all of `a`: a single kind of quantity (the
+        !! stress, the tangent; the history of a batch goes through `close_hist_<k>`; the history of one point,
+        !! with its mixed components, keeps the scale of the vector).
         real(${k}$), intent(in) :: a(:), b(:)
         real(${k}$) :: s
 
         s = maxval(abs(b), mask = b == b)
         close_${k}$ = all(a == b .or. (a /= a .and. b /= b) .or. abs(a - b) <= FEW_EPS*epsilon(1.0_${k}$)*s)
     end function close_${k}$
+
+    pure logical function close_hist_${k}$(a, b)
+        !! `close_<k>` for the history of a batch `(points, components)`, with the scale of each component (column):
+        !! the history mixes quantities of different size (plastic strains ~1e-3, viscous stresses ~1e2), and one
+        !! scale for all would let a plastic strain differ by tens of percent.
+        real(${k}$), intent(in) :: a(:, :), b(:, :)
+        integer :: j
+
+        close_hist_${k}$ = .true.
+        do j = 1, size(b, 2)
+            close_hist_${k}$ = close_hist_${k}$ .and. close_${k}$(a(:, j), b(:, j))
+        end do
+    end function close_hist_${k}$
     #:for MAT in MATS
     #:set NP = muscle_meta.material_nprops(MAT.name)
     #:set NS = muscle_meta.material_nstate(MAT.name)
@@ -219,10 +234,10 @@ contains
 
         ! Batch API == point API on every point, with and without tangent
         call ${BATCH}$(mat, ${'xn, x' if FIN else 'x'}$, ${DT}$, hn, hb, sb, stb, itb, tb)
-        call check_true(passed, '${L}$: batch with tangent == point API', close_${k}$([hb], [hp]) &
+        call check_true(passed, '${L}$: batch with tangent == point API', close_hist_${k}$(hb, hp) &
             .and. close_${k}$([sb], [sp_]) .and. close_${k}$([tb], [tp]) .and. all(stb == stp) .and. all(itb == itp))
         call ${BATCH}$(mat, ${'xn, x' if FIN else 'x'}$, ${DT}$, hn, hb, sb, stb, itb)
-        call check_true(passed, '${L}$: batch without tangent == point API', close_${k}$([hb], [hp]) &
+        call check_true(passed, '${L}$: batch without tangent == point API', close_hist_${k}$(hb, hp) &
             .and. close_${k}$([sb], [sp_]) .and. all(stb == stp) .and. all(itb == itp))
     end subroutine run_${MAT.name}$_${k}$
     #:endfor

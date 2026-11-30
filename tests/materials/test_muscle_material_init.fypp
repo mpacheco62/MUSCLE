@@ -96,7 +96,8 @@ contains
         !! the order of the operands): the same computation by two paths. One compiled kernel gives the same bits, but
         !! a compiler may specialize the kernel per call with a fast floating point model (ifx -ipo with its default
         !! model) and round a few epsilon apart; a wrong input (a parameter, a point, the layout of the tangent)
-        !! changes the result by orders of magnitude.
+        !! changes the result by orders of magnitude. One scale for all of `a` (the history of one point, with
+        !! its mixed components, keeps the scale of the vector).
         real(${k}$), intent(in) :: a(:), b(:)
         real(${k}$) :: s
 

@@ -8,7 +8,8 @@ program test_mat_batch_openmp
     !! Swift hardening, 10000 points). Material `cp_vm_swift` (E = 200000, nu = 0.3, Swift k = 500,
     !! e0 = 1e-3, n = 0.2, as the OO test); every point is computed sequentially with the point kernel
     !! and with `muscle_update_cp_vm_swift` on 1, 2 and 4 OpenMP threads, which must give the same result
-    !! (stress, history and tangent up to `FEW_EPS` epsilon of the largest value of each, status and iterations
+    !! (stress and tangent up to `FEW_EPS` epsilon of their largest value, each history component of its own, status
+    !! and iterations
     !! exact: a compiler may specialize the kernel per call with a fast floating point model).
     !! Two load sets: the uniaxial strain xx = 0.005 of
     !! the OO test at every point (plastic) and a ramp from 0 to 1e-2 (elastic and plastic points).
@@ -152,7 +153,8 @@ contains
                 else
                     call check_true(passed, 'batch == sequential (${k}$)', all(stb == str) .and. all(itb == itr) &
                         .and. all(abs(sb - sr) <= FEW_EPS*epsilon(1.0_${k}$)*maxval(abs(sr))) &
-                        .and. all(abs(hb - hr) <= FEW_EPS*epsilon(1.0_${k}$)*maxval(abs(hr))) &
+                        .and. all(abs(hb - hr) <= FEW_EPS*epsilon(1.0_${k}$) &
+                                  *spread(maxval(abs(hr), dim=1), 1, size(hr, 1))) &
                         .and. all(abs(tb - tr) <= FEW_EPS*epsilon(1.0_${k}$)*maxval(abs(tr))))
                 end if
             end do
