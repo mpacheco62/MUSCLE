@@ -49,9 +49,12 @@
 #:set fd_indent = lambda text, n: '\n'.join(l if not l or l.startswith('#') else ' ' * int(n) + l &
     & for l in text.rstrip('\n').split('\n'))
 #! `use` of the kind (and of the step constants if the default step is used)
-#:set fd_use_kind = lambda k, step, rel, mn, zero=None, scale=None: 'use muscle_kinds, only : ' + k &
-    & + ('' if step is not None else ''.join(', {}_{}'.format(c, k) &
-    & for c in [rel] + ([] if scale is not None else [mn] + ([zero] if zero else []))))
+#! With an explicit step only the kind would be imported, and it is in the scope of the caller already (res and x are of
+#! that kind): no `use` then (nvfortran 26.9 gives an internal compiler error on `use muscle_kinds` in such a BLOCK of an
+#! internal procedure that calls a generic, test_muscle_vp_laws_limits.fypp, PROBLEMAS.md)
+#:set fd_use_kind = lambda k, step, rel, mn, zero=None, scale=None: '' if step is not None else &
+    & 'use muscle_kinds, only : ' + k + ''.join(', {}_{}'.format(c, k) &
+    & for c in [rel] + ([] if scale is not None else [mn] + ([zero] if zero else [])))
 #! Extra local of the default step: |x|
 #:set fd_decl_n = lambda step: '' if step is not None else ', fd_n'
 #! Step statements: explicit `step`; or |x| = nterms (list of terms) and h = rel max(|x|, scale)
@@ -170,7 +173,8 @@ $:fd_indent(_FD_GRAD(res, fcall, x, k, d, fam, step, rel, scale), indent)
 #:assert fd_scale_ok(scale)
 block
     ${fd_use_kind(k, step, rel, 'FD_STEP_MIN', ZERO, scale)}$
-    use ${family_module(fam)}$, only : ${tname(d + fam, k)}$
+    ! The tensor type comes from the caller (not imported again in this block: nvfortran 26.9 then rejects the
+    ! tensor assignments of the whole enclosing procedure, PROBLEMAS)
     type(${tname(d + fam, k)}$) :: fd_xv
     real(${k}$) :: fd_h, fd_fp, fd_fm${fd_decl_n(step)}$
     $:fd_indent(FD_STEP(k, step, rel, 'FD_STEP_MIN', norm_terms(lay, x + '%vals'), ZERO, scale=scale), 4)
@@ -190,18 +194,21 @@ end block
 #! (c) Jacobian of a `2Osym`-valued function of a `2Osym` tensor, as a `4O2sym` of the same
 #! dimension: column p = (f(x + s_p e_p) - f(x - s_p e_p))/(2 h). Default step relative to
 #! FD_STEP_CEN_JAC_<k>, minimum FD_STEP_MIN_JAC_<k>.
-#:def FD_JAC(res, fcall, x, k, d='3D', step=None, scale=None, rel='FD_STEP_CEN_JAC', indent=8)
-$:fd_indent(_FD_JAC(res, fcall, x, k, d, step, rel, scale), indent)
+#! uses=False: no `use muscle_kinds` in the BLOCK, the caller has the kind and the FD_STEP_* constants in scope
+#! (nvfortran 26.9 gives an internal compiler error on that `use` in the material solver tests, PROBLEMAS)
+#:def FD_JAC(res, fcall, x, k, d='3D', step=None, scale=None, rel='FD_STEP_CEN_JAC', indent=8, uses=True)
+$:fd_indent(_FD_JAC(res, fcall, x, k, d, step, rel, scale, uses), indent)
 #:enddef
-#:def _FD_JAC(res, fcall, x, k, d, step, rel, scale)
+#:def _FD_JAC(res, fcall, x, k, d, step, rel, scale, uses=True)
 #:assert '{x}' in fcall
 #:set f = fcall.replace('{x}', 'fd_xv')
 #:set T = tname(d + '2Osym', k)
 #:set lay = layout('2Osym', d)
 #:assert fd_scale_ok(scale)
 block
-    ${fd_use_kind(k, step, rel, 'FD_STEP_MIN_JAC', ZERO, scale)}$
-    use ${family_module('2Osym')}$, only : ${T}$
+    ${fd_use_kind(k, step, rel, 'FD_STEP_MIN_JAC', ZERO, scale) if uses not in (False, 'False') else ''}$
+    ! The tensor type comes from the caller (not imported again in this block: nvfortran 26.9 then rejects the
+    ! tensor assignments of the whole enclosing procedure, PROBLEMAS)
     type(${T}$) :: fd_xv, fd_fp, fd_fm
     real(${k}$) :: fd_h${fd_decl_n(step)}$
     $:fd_indent(FD_STEP(k, step, rel, 'FD_STEP_MIN_JAC', norm_terms(lay, x + '%vals'), ZERO, scale=scale), 4)
@@ -236,7 +243,8 @@ $:fd_indent(_FD_HESS(res, fcall, x, k, d, step, rel, scale), indent)
 #:assert fd_scale_ok(scale)
 block
     ${fd_use_kind(k, step, rel, 'FD_STEP_MIN', None, scale)}$
-    use ${family_module('2Osym')}$, only : ${tname(d + '2Osym', k)}$
+    ! The tensor type comes from the caller (not imported again in this block: nvfortran 26.9 then rejects the
+    ! tensor assignments of the whole enclosing procedure, PROBLEMAS)
     type(${tname(d + '2Osym', k)}$) :: fd_xv
     real(${k}$) :: fd_h, fd_f0, fd_fpp, fd_fpm, fd_fmp, fd_fmm${fd_decl_n(step)}$
     $:fd_indent(FD_STEP(k, step, rel, 'FD_STEP_MIN', norm_terms(lay, x + '%vals'), scale=scale), 4)
