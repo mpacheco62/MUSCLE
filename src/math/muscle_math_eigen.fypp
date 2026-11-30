@@ -23,7 +23,6 @@ module muscle_math_eigen
     !!   for close eigenvalues (D-032; they replaced the closed form with a band of Jacobi rotations).
     use muscle_kinds, only : sp, dp
     use muscle_tensors
-    use muscle_tensor_2osym, only : square
     use muscle_math_fp, only : fp_exponent, fp_scale
     implicit none
     private
@@ -77,7 +76,16 @@ contains
         end if
 
         Sm = mat - (I1/3.0_${k}$)*Iden
-        T = square(Sm) - (2.0_${k}$/3.0_${k}$)*J2*Iden
+        ! Do not use square(Sm) here: T = Sm^2 - (2/3) J2 I is written on the components (the same operations, in the
+        ! same order, as square and the identity subtraction, hence the same bits). With ifx -ipo (2026.2) the LLVM
+        ! dead store elimination at link time dropped the store of square(Sm) once eigenvals was inlined, and the
+        ! eigenvalues came out wrong (PROBLEMAS.md); square(Sm) - c*Iden fails however c is written.
+        T%vals(1) = Sm%vals(1)**2 + Sm%vals(4)**2 + Sm%vals(6)**2 - (2.0_${k}$/3.0_${k}$)*J2
+        T%vals(2) = Sm%vals(2)**2 + Sm%vals(4)**2 + Sm%vals(5)**2 - (2.0_${k}$/3.0_${k}$)*J2
+        T%vals(3) = Sm%vals(3)**2 + Sm%vals(5)**2 + Sm%vals(6)**2 - (2.0_${k}$/3.0_${k}$)*J2
+        T%vals(4) = Sm%vals(4)*(Sm%vals(1) + Sm%vals(2)) + Sm%vals(5)*Sm%vals(6)
+        T%vals(5) = Sm%vals(5)*(Sm%vals(2) + Sm%vals(3)) + Sm%vals(4)*Sm%vals(6)
+        T%vals(6) = Sm%vals(6)*(Sm%vals(1) + Sm%vals(3)) + Sm%vals(4)*Sm%vals(5)
         d1 = T - s*Sm
         d2 = T + s*Sm
         n1 = d1 .ddot. d1
