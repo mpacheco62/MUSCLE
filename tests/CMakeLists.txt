@@ -172,6 +172,21 @@ function(add_muscle_fypp_target_tests NAME SOURCE GROUP)
 endfunction()
 
 
+# Quad precision (real128) for the independent truth of some tests: not every compiler has it (nvfortran 26.9:
+# real128 = -1); without it those tests are not registered
+include(CheckFortranSourceCompiles)
+check_fortran_source_compiles("
+program has_real128
+    use, intrinsic :: iso_fortran_env, only : real128
+    implicit none
+    real(real128) :: x
+    x = 1.0_real128
+    print *, x
+end program has_real128" MUSCLE_HAS_REAL128 SRC_EXT F90)
+if(NOT MUSCLE_HAS_REAL128)
+    message(STATUS "MUSCLE: no real128 in this Fortran compiler: the tests with a quad precision truth are not built")
+endif()
+
 add_subdirectory(common)
 add_subdirectory(tensors)
 add_subdirectory(kinematics)
