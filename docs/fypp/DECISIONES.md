@@ -2500,3 +2500,19 @@ sp 8.2→6.0 ns con gfortran, 15.3→1.9 con ifx, 25.7→9.0 con nvfortran; dp 2
 (~1 ulp).
 **Orden:** se aplica después de D-061: con las derivadas viejas de NNL, ese ulp bastaba para que `tm_nnl_vm` no
 convergiera en la RTX 5060 (punto 7 del test target al borde de 200 iteraciones).
+
+## D-063 — Potencias de la ley VA sin la ruta lenta de un resultado que se va a cero (2026-12-01)
+
+**Estado:** Aceptada (decisión del usuario 2026-11-27 en la rama de prueba `perf/tensors-compilers`, punto 18, variante
+4; llevada a dev el 2026-12-01).
+**Contexto:** con m = 0.0377 (1/m ≈ 26.5) y tasas cuasiestáticas, `epd**(1/m)` en sp da ~1e-106 → 0, y la potencia de
+precisión simple de ifx (libimf) tarda ~20 veces lo normal cuando su resultado se va a cero: `vp_dstress_dep` (4
+potencias, 2 a cero) 117 ns con ifx frente a 13.6 con gfortran.
+**Decisión:** `vp_va_pow` calcula x^e salvo cuando el exponente binario de x (de sus bits) asegura que el resultado está
+bajo la mitad del menor subnormal: entonces 0, el mismo resultado, sin evaluar la potencia; sin rama (`merge(1, x,
+zero)**e`), porque ifx con su modelo rápido evalúa la potencia en las dos ramas de un `if`. `vp_dstress_dep` usa 2
+potencias en vez de 4 (ep^(n−1) = ep^n/ep, x^(1/m−1) = x^(1/m)/x, bases > 0 por sus pisos).
+**Efecto:** `dstress_dep` sp 13.6→6.5 ns gfortran, 117→10.5 ifx, 24.5→14.0 nvfortran; dp 29.4→17.0, 29.5→22.6, 32.9→21.0.
+Cambia el redondeo (~1 ulp): contra precisión cuádruple (ep 1e-6..1, epd 1e-12..10) sp 5.46 → 5.61 ulp, dp 19.10 → 19.18.
+GPU Intel: `dstress_dep` −59 % de instrucciones, mismo SIMD, sin spill. Sin test propio: la rama nueva sólo cambia un
+resultado bajo el rango subnormal, invisible en la tensión y sus derivadas; lo cubren los tests de la familia.
