@@ -452,7 +452,8 @@ module test_yield_cases
     real(dp), parameter :: PRESSURES(6) = [1.0_dp, -1.0_dp, 2.0_dp, 0.5_dp, 250.0_dp, -1.0e5_dp]
         !! Hydrostatic stresses (3p/3 = p exactly, so dev = 0 exactly).
     real(dp), parameter :: NOISY(3) = [0.1_dp, -0.3_dp, 7.1_dp]
-        !! Hydrostatic stresses with 3p/3 /= p in binary (dev = rounding noise).
+        !! Hydrostatic stresses with 3p/3 /= p in binary (a deviator through the trace is rounding noise; `.dev.`
+        !! and von Mises take the differences of the normal stresses and give 0 exactly, D-060 and D-062).
     real(dp), parameter :: DP_NOISY(5) = [0.1_dp, -0.3_dp, 7.1_dp, -1.7_dp, 0.9_dp]
         !! Hydrostatic stresses with a rounding-noise deviator in dp (first three) or sp (last two).
     integer, parameter :: MULT(6) = [1, 1, 1, 2, 2, 2]
@@ -845,6 +846,12 @@ contains
             end do
         end do
         call check_true(passed, '${k}$ CPB06 noisy hydrostatic: f = 0 exactly', .not. noise)
+        ! von Mises takes sigma_eq from the differences of the normal stresses (D-062): f, gradient and Hessian 0
+        do j = 1, size(NOISY)
+            s%vals = 0.0_${k}$
+            s%vals(1:3) = real(NOISY(j), ${k}$)
+            call check_null('von Mises noisy hydrostatic,', ev(v, s))
+        end do
     contains
         subroutine check_yld_hydro(r, p)
             real(${k}$), intent(in) :: r(28), p
@@ -1296,6 +1303,24 @@ contains
             call measure(1, e, 'f, small shear on a pressure', abs(s%vals(1)/s%vals(4)))
             e = maxval(abs(rp(2:7) - r(2:7)))/(maxval(abs(r(2:7)))*eps)
             call measure(2, e, 'gradient, small shear on a pressure', abs(s%vals(1)/s%vals(4)))
+        end do
+        ! Exactly insensitive to the pressure (D-017.9: L acts on the differences of the normal stresses): integer
+        ! components plus 2^20 on the diagonal are exact in both kinds, so f and its gradient must keep their bits
+        do i = 1, size(YLDV, 2)
+            call make_pair(i, real(YLDV(19, i), ${k}$))
+            s%vals = [3.0_${k}$, -7.0_${k}$, 11.0_${k}$, 5.0_${k}$, -2.0_${k}$, 4.0_${k}$]
+            r = ev(y, s)
+            rp = ev(yp, s)
+            s%vals(1:3) = s%vals(1:3) + 2.0_${k}$**20
+            block
+                real(${k}$) :: q(28)
+                q = ev(y, s)
+                call check_true(passed, '${k}$ Yld2004 f and gradient unchanged by a pressure 2^20 (bits)', &
+                                all(q(1:7) == r(1:7)))
+                q = ev(yp, s)
+                call check_true(passed, '${k}$ Yld2004p f and gradient unchanged by a pressure 2^20 (bits)', &
+                                all(q(1:7) == rp(1:7)))
+            end block
         end do
         print '(a, 4f10.2)', '  ${k}$ Yld2004p vs Yld2004 f, df, d2f, product: worst error/eps', worst
     contains

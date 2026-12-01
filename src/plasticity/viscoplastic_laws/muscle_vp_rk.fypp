@@ -10,26 +10,28 @@ module muscle_vp_rk
     !!    B = B_0 \left[\log_{10}(\dot\epsilon_{max}/\dot\epsilon_p)\right]^{-\nu}, \quad
     !!    \sigma^* = \sigma_0^* \langle 1 - D_1 \log_{10}(\dot\epsilon_{max}/\dot\epsilon_p) \rangle^m \]
     !!
-    !! Known issues, kept with the same results as the original code (D-017.7):
+    !! Known issues of the flow stress, kept with the results of the original code (D-017.7):
+    !! `flow_stress` is 0 for \( \dot\epsilon_p \le 0 \); it is Inf at \( \dot\epsilon_p =
+    !! \dot\epsilon_{max} \) and NaN above. `epmax` is unused.
     !!
-    !! - `flow_stress` is 0 for \( \dot\epsilon_p \le 0 \); it is Inf at \( \dot\epsilon_p =
-    !!   \dot\epsilon_{max} \) and NaN above.
-    !! - The derivatives omit \( \partial\sigma/\partial\epsilon_p \): `dflow_dep` is 0 and
-    !!   `dstress_dep` is only the rate term. They clamp the rate to
-    !!   \( [\dot\epsilon_{min}^{d}, 0.99 \dot\epsilon_{max}] \) (\( \dot\epsilon_{min}^{d} \) =
-    !!   `epmin`), floor \( \log_{10}(\dot\epsilon_{max}/\dot\epsilon_p) \) at 0.01 in \( B \) and drop
-    !!   \( \sigma^* \) when its base is \( \le 10^{-10} \), so they are not the derivatives of
-    !!   `flow_stress` near those limits.
-    !! - `epmax` is unused.
+    !! The partial derivatives are those of `flow_stress` with its clamps (\( n = 0 \) where
+    !! \( 1 - D_2 \log_{10}(\dot\epsilon_p/\dot\epsilon_{min}) \le 0 \), \( \sigma^* = 0 \) where its base is
+    !! \( \le 0 \), 0 for \( \dot\epsilon_p \le 0 \)), including \( \partial\sigma/\partial\epsilon_p \) (before
+    !! D-061 they omitted it, differentiated \( n \) through its clamp, clamped the rate and floored the
+    !! logarithm of \( B \): D-017.7). `dstress_dep` = `dflow_dep + dflow_depd/dt`.
+    !! `newton_dstress_dep`: `dstress_dep` for the Newton direction of the return mapping, with the rate floored at
+    !! `epmin` (\( \max(\dot\epsilon_p, \dot\epsilon_{min}^{d}) \)): the iterations start at a zero rate, where the flow
+    !! stress is flat (0) on the left and its slope unbounded on the right (\( dB/d\dot\epsilon_p \to \infty \)); the 0
+    !! of the flat part sends the first iterate to a zero stress (von Mises: NaN direction). Above the floor it is
+    !! `dstress_dep` (no upper clamp: towards \( \dot\epsilon_{max} \) the Newton direction sees the growing slope).
     !!
     !! The original default-real literals (`0.0`, `1.0`) are exact, so writing them with the kind
     !! changes no result.
     !!
     !! Kernel API: parameter types `vp_rk_<k>` and `pure` functions `vp_flow_stress_rk_<k>(prm, ep,
-    !! epd)`, `vp_dflow_dep_rk_<k>`, `vp_dflow_depd_rk_<k>(prm, ep, epd)` and
-    !! `vp_dstress_dep_rk_<k>(prm, ep, epd, dt)` for each real kind, also through the generics `vp_*`
-    !! of `muscle_vp_laws`. `dstress_dep` is computed with the time step inside (as the original
-    !! code, same bits in dp), so it equals `dflow_dep + dflow_depd/dt` only up to rounding.
+    !! epd)`, `vp_dflow_dep_rk_<k>`, `vp_dflow_depd_rk_<k>(prm, ep, epd)`, `vp_dstress_dep_rk_<k>(prm, ep, epd, dt)`
+    !! and `vp_newton_dstress_dep_rk_<k>(prm, ep, epd, dt)` for each real kind, also through the generics `vp_*`
+    !! of `muscle_vp_laws`.
     use muscle_kinds, only : ${', '.join(REAL_KINDS)}$
     implicit none
     private
@@ -37,7 +39,7 @@ module muscle_vp_rk
     #:for k in REAL_KINDS
     public :: vp_rk_${k}$
     public :: vp_flow_stress_rk_${k}$, vp_dflow_dep_rk_${k}$, vp_dflow_depd_rk_${k}$, &
-        & vp_dstress_dep_rk_${k}$
+        & vp_dstress_dep_rk_${k}$, vp_newton_dstress_dep_rk_${k}$
     #:endfor
 
     #:for k in REAL_KINDS
@@ -46,7 +48,8 @@ module muscle_vp_rk
         real(${k}$) :: B0
             !! Modulus of plasticity \( B_0 \).
         real(${k}$) :: ep0
-            !! Strain offset \( \epsilon_0 \).
+            !! Strain offset \( \epsilon_0 > 0 \) (the derivatives divide by \( \epsilon_0 + \epsilon_p \) and take its
+            !! logarithm).
         real(${k}$) :: n0
             !! Hardening exponent at the reference rate \( n_0 \).
         real(${k}$) :: D2
@@ -64,7 +67,7 @@ module muscle_vp_rk
         real(${k}$) :: m
             !! Exponent of the effective stress \( m \).
         real(${k}$) :: epmin = 1.0e-6_${k}$
-            !! Floor of the rate in the derivatives.
+            !! Floor of the rate in `newton_dstress_dep`.
         real(${k}$) :: epmax = 10000.0_${k}$
             !! Unused (historical component).
     end type vp_rk_${k}$
@@ -117,7 +120,6 @@ contains
         & result(res)
         !! Partial derivative \( \partial\sigma/\partial\epsilon_p \) (at constant \( \dot\epsilon_p \)) of the
         !! Rusinek-Klepaczko model in `real(${k}$)`.
-        !! Always 0: the original derivative omits this term.
         implicit none
         @:DEVICE()
         type(vp_rk_${k}$), intent(in) :: prm
@@ -128,14 +130,14 @@ contains
             !! Equivalent plastic strain rate \( \dot\epsilon_p \).
         real(${k}$) :: res
             !! \( \partial\sigma/\partial\epsilon_p \).
-        res = 0.0_${k}$
+        real(${k}$) :: depd
+        call vp_rk_dparts_${k}$(prm, ep, epd, .false., res, depd)
     end function vp_dflow_dep_rk_${k}$
 
     pure function vp_dflow_depd_rk_${k}$(prm, ep, epd) &
         & result(res)
         !! Partial derivative \( \partial\sigma/\partial\dot\epsilon_p \) (at constant \( \epsilon_p \)) of the
         !! Rusinek-Klepaczko model in `real(${k}$)`.
-        !! Rate term of dstress_dep with dt = 1.
         implicit none
         @:DEVICE()
         type(vp_rk_${k}$), intent(in) :: prm
@@ -146,14 +148,14 @@ contains
             !! Equivalent plastic strain rate \( \dot\epsilon_p \).
         real(${k}$) :: res
             !! \( \partial\sigma/\partial\dot\epsilon_p \).
-        res = vp_rk_drate_${k}$(prm, ep, epd, 1.0_${k}$)
+        real(${k}$) :: dep
+        call vp_rk_dparts_${k}$(prm, ep, epd, .false., dep, res)
     end function vp_dflow_depd_rk_${k}$
 
     pure function vp_dstress_dep_rk_${k}$(prm, ep, epd, dt) &
         & result(res)
         !! Derivative of the flow stress with respect to the plastic strain increment, \( \partial\sigma/\partial\epsilon_p
         !! + \partial\sigma/\partial\dot\epsilon_p/\Delta t \) of the Rusinek-Klepaczko model in `real(${k}$)`.
-        !! Only the rate term, with the time step inside.
         implicit none
         @:DEVICE()
         type(vp_rk_${k}$), intent(in) :: prm
@@ -166,13 +168,38 @@ contains
             !! Time step \( \Delta t \) (\( \dot\epsilon_p = \Delta\epsilon_p/\Delta t \)).
         real(${k}$) :: res
             !! \( d\sigma/d\Delta\epsilon_p \).
-        res = vp_rk_drate_${k}$(prm, ep, epd, dt)
+        real(${k}$) :: dep, depd
+        call vp_rk_dparts_${k}$(prm, ep, epd, .false., dep, depd)
+        res = dep + depd/dt
     end function vp_dstress_dep_rk_${k}$
 
-    pure function vp_rk_drate_${k}$(prm, ep, epd, dt) result(res)
-        !! Rate term of the derivative of the Rusinek-Klepaczko law in `real(${k}$)`,
-        !! \( \partial\sigma/\partial\dot\epsilon_p / \Delta t \) with the clamps of the module
-        !! documentation (original formula and operation order).
+    pure function vp_newton_dstress_dep_rk_${k}$(prm, ep, epd, dt) &
+        & result(res)
+        !! Derivative `dstress_dep` for the Newton direction of the return mapping, with the rate floored at `epmin`
+        !! so that an iteration started at a zero rate sees a finite rate sensitivity (above the floor
+        !! `dstress_dep`), of the Rusinek-Klepaczko model in `real(${k}$)`.
+        implicit none
+        @:DEVICE()
+        type(vp_rk_${k}$), intent(in) :: prm
+            !! Parameters.
+        real(${k}$), intent(in) :: ep
+            !! Equivalent plastic strain \( \epsilon_p \ge 0 \).
+        real(${k}$), intent(in) :: epd
+            !! Equivalent plastic strain rate \( \dot\epsilon_p \).
+        real(${k}$), intent(in) :: dt
+            !! Time step \( \Delta t \) (\( \dot\epsilon_p = \Delta\epsilon_p/\Delta t \)).
+        real(${k}$) :: res
+            !! \( d\sigma/d\Delta\epsilon_p \) for the Newton direction.
+        real(${k}$) :: dep, depd
+        call vp_rk_dparts_${k}$(prm, ep, epd, .true., dep, depd)
+        res = dep + depd/dt
+    end function vp_newton_dstress_dep_rk_${k}$
+
+    pure subroutine vp_rk_dparts_${k}$(prm, ep, epd, newton, dep, depd)
+        !! Partial derivatives of the Rusinek-Klepaczko model in `real(${k}$)`: those of `flow_stress` with its
+        !! clamps (n = 0 where its factor is <= 0, sigma* = 0 where its base is <= 0, sigma = 0 for a rate <= 0), each
+        !! by the same comparison as there. With `newton` (direction of the return mapping), at the rate floored at
+        !! epmin: the iterations start at a zero rate, where the slope of B is unbounded.
         implicit none
         @:DEVICE()
         type(vp_rk_${k}$), intent(in) :: prm
@@ -181,44 +208,45 @@ contains
             !! Equivalent plastic strain.
         real(${k}$), intent(in) :: epd
             !! Equivalent plastic strain rate.
-        real(${k}$), intent(in) :: dt
-            !! Time step.
-        real(${k}$) :: res
-            !! Rate term.
-        real(${k}$) :: n_val, B_val, factor_sig, log_arg_B, log_arg_n, epd_tmp
-        real(${k}$) :: dn_depd, dB_depd, inv_ln10
-        real(${k}$) :: K_base, term1_deriv, term2_deriv
+        logical, intent(in) :: newton
+            !! `.true.`: the rate floored at `epmin` (Newton direction).
+        real(${k}$), intent(out) :: dep
+            !! \( \partial\sigma/\partial\epsilon_p \).
+        real(${k}$), intent(out) :: depd
+            !! \( \partial\sigma/\partial\dot\epsilon_p \).
+        real(${k}$) :: e, inv_ln10, factor_n, n_val, log_arg, B_val, K_base, K_pow, factor_sig
 
-        epd_tmp = max(prm%epmin, min(epd, prm%epdmax*0.99_${k}$))
+        dep = 0.0_${k}$
+        depd = 0.0_${k}$
+        if (newton) then
+            e = max(epd, prm%epmin)
+        else
+            ! sigma = 0 for a rate <= 0: constant there
+            if (epd <= 0.0_${k}$) return
+            e = epd
+        end if
         inv_ln10 = 1.0_${k}$/log(10.0_${k}$)
 
-        log_arg_n = log10(epd_tmp/prm%epdmin)
-        n_val = prm%n0*max(0.0_${k}$, (1.0_${k}$ - prm%D2*log_arg_n))
-
-        log_arg_B = max(log10(prm%epdmax/epd_tmp), 0.01_${k}$)
-        B_val = prm%B0*(log_arg_B**(-prm%nu))
-
-        factor_sig = 1.0_${k}$ - prm%D1*log10(prm%epdmax/epd_tmp)
-
+        log_arg = log10(prm%epdmax/e)
+        B_val = prm%B0*(log_arg**(-prm%nu))
         K_base = prm%ep0 + ep
 
-        dn_depd = prm%n0*(-prm%D2)*(inv_ln10/(epd_tmp*dt))
-
-        dB_depd = (prm%B0*prm%nu*(log_arg_B**(-prm%nu - 1.0_${k}$)))* &
-                  (inv_ln10/(epd_tmp*dt))
-
-        term1_deriv = (dB_depd*(K_base**n_val)) + &
-                      (B_val*(K_base**n_val)*log(K_base)*dn_depd)
-
-        if (factor_sig > 1.0e-10_${k}$) then
-            term2_deriv = prm%sig0*prm%m*(factor_sig**(prm%m - 1.0_${k}$))* &
-                          (prm%D1*inv_ln10/(epd_tmp*dt))
+        ! B(epd) K^n(epd): d/depd of B, and of n only where n is not clamped at 0 (there also d/dep)
+        factor_n = 1.0_${k}$ - prm%D2*log10(e/prm%epdmin)
+        if (factor_n > 0.0_${k}$) then
+            n_val = prm%n0*factor_n
+            K_pow = K_base**n_val
+            dep = B_val*n_val*K_pow/K_base
+            depd = B_val*K_pow*log(K_base)*(prm%n0*(-prm%D2)*(inv_ln10/e))
         else
-            term2_deriv = 0.0_${k}$
+            K_pow = 1.0_${k}$
         end if
+        depd = depd + (prm%B0*prm%nu*(log_arg**(-prm%nu - 1.0_${k}$)))*(inv_ln10/e)*K_pow
 
-        res = term1_deriv + term2_deriv
-    end function vp_rk_drate_${k}$
+        ! sigma*(epd), where its base is > 0
+        factor_sig = 1.0_${k}$ - prm%D1*log_arg
+        if (factor_sig > 0.0_${k}$) depd = depd + prm%sig0*prm%m*(factor_sig**(prm%m - 1.0_${k}$))*(prm%D1*inv_ln10/e)
+    end subroutine vp_rk_dparts_${k}$
 
     #:endfor
 end module muscle_vp_rk

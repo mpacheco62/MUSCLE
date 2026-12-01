@@ -1,0 +1,26 @@
+== bug (-gpu=cc120,lto )
+ kappa: points off by > 1e-4 rel: 10 of 32   max rel:  5.11E-02
+ inverse: max |device - host|:  0.00E+00
+ first wrong point  7: kappa device  2.734835E+00 host  2.882137E+00; |A|_inf implied by the device kappa  3.225391E+00 (true  3.399114E+00)
+== fix (-gpu=cc120,lto -DFIX)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00
+== nolto (-gpu=cc120 )
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00
+== nosum (-gpu=cc120,lto -DNOSUM)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00
+== nomax (-gpu=cc120,lto -DNOMAX)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00
+== explicit (-gpu=cc120,lto -DEXPLICIT)
+ kappa: points off by > 1e-4 rel:  8 of 32   max rel:  4.65E-02
+ inverse: max |device - host|:  0.00E+00
+ first wrong point  5: kappa device  2.880564E+00 host  2.933300E+00; |A|_inf implied by the device kappa  3.262221E+00 (true  3.321943E+00)
+== nogetri (-gpu=cc120,lto -DNOGETRI)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00
+== nolu (-gpu=cc120,lto -DNOLU)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00

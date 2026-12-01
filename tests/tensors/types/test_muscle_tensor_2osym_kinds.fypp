@@ -313,6 +313,20 @@ contains
                                   0.0_dp, maxval(abs(ra)), TD)
             end do
         end do
+        ! p I with p not exact in binary (3p/3 /= p): .dev. takes the differences of the normal components, so the
+        ! pressure cancels exactly (D-060; through the trace the deviator was rounding noise)
+        block
+            real(${k}$), parameter :: PN(4) = [0.1_${k}$, -0.3_${k}$, 7.1_${k}$, 1.0e5_${k}$/3.0_${k}$]
+            do is = 1, size(PN)
+                ma = 0.0_${k}$
+                ma(1,1) = PN(is)
+                ma(2,2) = PN(is)
+                ma(3,3) = PN(is)
+                a = from_mat_${T}$(ma)
+                c = .dev. a
+                call check_true(passed, '.dev. (p I) = 0 exactly' // TN, all(c%vals == ZERO))
+            end do
+        end block
     end subroutine test_ops_${d}$_${k}$
 
     subroutine test_inverse_${d}$_${k}$(passed)

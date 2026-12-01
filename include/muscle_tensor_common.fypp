@@ -97,6 +97,7 @@
         !! \( |a_I - b_I| \le tol \cdot \max(\max|a|, \max|b|, \epsilon_{abs}) \) for all I, the maxima
         !! over the finite components; a component that is Inf or NaN in either tensor matches only if both
         !! are the same Inf (an infinite scale would accept any finite value).
+        use muscle_math_fp, only : fp_is_finite_${k}$, fp_is_nan_${k}$
         implicit none
         @:DEVICE()
         type(${T}$), intent(in) :: a
@@ -111,12 +112,13 @@
 
         tol2 = ${tol_def}$
         if (present(tol)) tol2 = tol
-        ! abs(x) <= huge(x) is false for Inf and NaN (no IEEE modules in kernels)
-        max_val = max(maxval(abs(a%vals), mask=abs(a%vals) <= huge(tol2) .and. abs(b%vals) <= huge(tol2)), &
-                      maxval(abs(b%vals), mask=abs(a%vals) <= huge(tol2) .and. abs(b%vals) <= huge(tol2)), &
+        ! Finite and NaN tested on the bits (no IEEE modules in kernels; fast floating-point options drop
+        ! abs(x) <= huge(x) and give NaN == NaN, PROBLEMAS.md)
+        max_val = max(maxval(abs(a%vals), mask=fp_is_finite_${k}$(a%vals) .and. fp_is_finite_${k}$(b%vals)), &
+                      maxval(abs(b%vals), mask=fp_is_finite_${k}$(a%vals) .and. fp_is_finite_${k}$(b%vals)), &
                       EPS_ABS_${k}$)
-        res = all(merge(abs(a%vals - b%vals) <= tol2*max_val, a%vals == b%vals, &
-                        abs(a%vals) <= huge(tol2) .and. abs(b%vals) <= huge(tol2)))
+        res = all(merge(abs(a%vals - b%vals) <= tol2*max_val, a%vals == b%vals .and. .not. fp_is_nan_${k}$(a%vals), &
+                        fp_is_finite_${k}$(a%vals) .and. fp_is_finite_${k}$(b%vals)))
     end function is_approx_${P}$
 
     pure function approx_${P}$(a, b) result(res)

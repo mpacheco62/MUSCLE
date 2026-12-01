@@ -16,7 +16,8 @@ prueba del recién llegado (agregar la ley de Perić) mostró que se olvida.
    - la lista de modelos de la familia (`HARDENING_MODELS`, `VISCOPLASTIC_MODELS`, `OVERSTRESS_MODELS`,
      `YIELD_MODELS`, `ELASTICITY_MODELS`, `VISCOELASTIC_MODELS`, `KINEMATICS_MODELS`);
    - las listas de rasgos que apliquen: `*_COMPOSED` si compone una ley de endurecimiento (recibe `sy`,
-     `dsy_dep`), `VISCOPLASTIC_FLOOR` si tiene piso de tasa, `YIELD_JOINT` si escribe su evaluación conjunta,
+     `dsy_dep`), `VISCOPLASTIC_FLOOR` si tiene piso de tasa, `VISCOPLASTIC_NEWTON` si tiene su `newton_dstress_dep`,
+     `YIELD_JOINT` si escribe su evaluación conjunta,
      `YIELD_ISOTROPIC`/`ELASTICITY_ISOTROPIC`, `KINEMATICS_SPATIAL`/`_ROTATION`/`_FE_ROTATED`;
    - `MODEL_PARAMS` (mismos nombres, orden, tipo y valor por defecto que el tipo Fortran: lo comprueba
      `tests/tools/test_muscle_model_params.py`), `MODEL_LABELS` (nombre legible), `MODEL_INITS` sólo si tiene

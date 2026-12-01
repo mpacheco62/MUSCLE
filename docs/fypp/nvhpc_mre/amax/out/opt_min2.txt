@@ -1,0 +1,14 @@
+omp  k_ret     max/min/selp/setp 11  add.f32  0  st.local  0  ld.b32  6  lines  40
+omp  k_expr    max/min/selp/setp 11  add.f32  1  st.local  1  ld.b32  6  lines  56
+omp  k_both    max/min/selp/setp 11  add.f32  0  st.local  1  ld.b32  6  lines  60
+omp  k_minval  max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines  27
+omp  k_sum     max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines  27
+omp  k_loop    max/min/selp/setp  6  add.f32  0  st.local  1  ld.b32  6  lines  49
+omp  k_acc     max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines  27
+acc  k_ret     max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines   0
+acc  k_expr    max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines   0
+acc  k_both    max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines   0
+acc  k_minval  max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines   0
+acc  k_sum     max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines   0
+acc  k_loop    max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines   0
+acc  k_acc     max/min/selp/setp  0  add.f32  0  st.local  0  ld.b32  0  lines  27

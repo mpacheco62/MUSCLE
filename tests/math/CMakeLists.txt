@@ -47,3 +47,6 @@ muscle_fpe_traps(${fpe_tests})
 # against the CPU call
 add_muscle_fypp_test(math_kernels_target test_muscle_math_target.fypp WITHOUT_DP)
 muscle_target_test_options(test_math_kernels_target)
+# The inverses (adjugate and LU paths, singular, NaN and overflowing determinant) in a target region against the CPU, one
+# test per kind (a device without FP64 leaves dp out, tools/gpu_skip_tests.sh)
+add_muscle_fypp_target_tests(math_target test_muscle_math_inverses_target.fypp inverses)

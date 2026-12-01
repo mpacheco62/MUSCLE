@@ -22,8 +22,10 @@
 #! Values of the composed hardening law (if any) the viscoplastic function `f` receives at `ep`
     #:set HARD = lambda f, ep: muscle_meta.material_comp_args(MAT, 'vp', f, ep)
     #:set COMPOSED = muscle_meta.material_composed(MAT, 'vp') is not None
-#! Derivative of the flow stress for the Newton direction: the right-hand rate derivative on the rate
-#! floor of a law with one (VISCOPLASTIC_FLOOR, D-018.19b), else dstress_dep (also in the tangent)
+#! Derivative of the flow stress for the Newton direction: the right-hand derivative on the floor of a law
+#! with one (VISCOPLASTIC_NEWTON: the rate floor of Johnson-Cook, D-018.19b; the floor of ep of NNL; the rate floor epmin of
+#! Rusinek-Klepaczko), else
+#! dstress_dep (also in the tangent)
     #:set NEWTON_DH = 'vp_newton_dstress_dep' if 'newton_dstress_dep' in muscle_meta.model_procs('vp', MAT.vp) else 'vp_dstress_dep'
 
     pure subroutine ${SOLVE}$(mat, elas, strain, dt, state_n, state_np1, stress, tangent, status, iters)

@@ -37,6 +37,9 @@ module muscle_vp_va
     real(${k}$), parameter :: VA_RATE_MIN_${k}$ = 1.0e-12_${k}$
         !! Floor of the rate in the power \( \dot{\bar\epsilon}_p^{1/m} \) of the VA law (a zero rate with
         !! \( 1/m - 1 < 0 \) would divide by zero), `real(${k}$)`.
+    real(${k}$), parameter :: VA_POW_UF_${k}$ = real(digits(1.0_${k}$) - minexponent(1.0_${k}$) + 2, ${k}$)
+        !! \( x^e < 2^{-U} \) with this \( U \) is below half the smallest subnormal of `real(${k}$)` (sp 151,
+        !! dp 1076): the power rounds to 0 (`vp_va_pow_${k}$`).
     #:endfor
 
     #:for k in REAL_KINDS
@@ -59,6 +62,35 @@ module muscle_vp_va
 
 contains
     #:for k in REAL_KINDS
+    #:set IK = 'int32' if k == 'sp' else 'int64'
+    #:set NF = 23 if k == 'sp' else 52
+    #:set NE = 8 if k == 'sp' else 11
+    pure function vp_va_pow_${k}$(x, e) result(r)
+        !! \( x^e \) for \( x > 0 \), without evaluating the power when it certainly rounds to 0: with
+        !! \( x = f\,2^E \), \( f \in [0.5, 1) \) (\( E \) from the bits of \( x \)), \( x^e < 2^{eE} \) for
+        !! \( e > 0 \), and \( eE \le -U \) is below half the smallest subnormal (same result). The
+        !! rate powers of the VA law underflow for quasi-static rates in single precision (\( 1/m \approx 26 \)),
+        !! and the single precision power of ifx takes ~20x a normal one when its result underflows (PROBLEMAS.md, D-063).
+        use, intrinsic :: iso_fortran_env, only : ${IK}$
+        implicit none
+        @:DEVICE()
+        real(${k}$), intent(in) :: x
+            !! Base (> 0).
+        real(${k}$), intent(in) :: e
+            !! Exponent.
+        real(${k}$) :: r
+            !! \( x^e \).
+        logical :: zero
+
+        ! E = biased exponent - (bias - 1): an upper bound of log2(x) also for a subnormal x (a default integer: the
+        ! conversion of a 64-bit integer to real is a runtime call in AMDGCN device code)
+        zero = e*real(int(ibits(transfer(x, 0_${IK}$), ${NF}$, ${NE}$)) - ${2**(NE - 1) - 2}$, ${k}$) <= -VA_POW_UF_${k}$ &
+               .and. e > 0.0_${k}$
+        ! The power of 1 when the result is 0, not a branch: ifx (fast model) evaluates x**e on both sides of an `if`
+        r = merge(1.0_${k}$, x, zero)**e
+        if (zero) r = 0.0_${k}$
+    end function vp_va_pow_${k}$
+
     pure function vp_va_rate_${k}$(prm, epd) result(f)
         !! Rate factor \( 1 + B_1 \dot{\bar\epsilon}_p^{1/m} - B_2 \) of the VA model in `real(${k}$)`
         !! (\( 1 - B_2 \) if \( m = 0 \)), at the floored rate.
@@ -72,7 +104,7 @@ contains
             !! Rate factor.
 
         if (prm%m /= 0.0_${k}$) then
-            f = 1.0_${k}$ + prm%B1*(max(epd, VA_RATE_MIN_${k}$)**(1.0_${k}$/prm%m)) - prm%B2
+            f = 1.0_${k}$ + prm%B1*vp_va_pow_${k}$(max(epd, VA_RATE_MIN_${k}$), 1.0_${k}$/prm%m) - prm%B2
         else
             f = 1.0_${k}$ - prm%B2
         end if
@@ -91,7 +123,7 @@ contains
             !! Derivative of the rate factor.
 
         if (prm%m /= 0.0_${k}$) then
-            df = (prm%B1/prm%m)*(max(epd, VA_RATE_MIN_${k}$)**(1.0_${k}$/prm%m - 1.0_${k}$))
+            df = (prm%B1/prm%m)*vp_va_pow_${k}$(max(epd, VA_RATE_MIN_${k}$), 1.0_${k}$/prm%m - 1.0_${k}$)
         else
             df = 0.0_${k}$
         end if
@@ -164,11 +196,21 @@ contains
             !! Time step \( \Delta t \) (\( \dot\epsilon_p = \Delta\epsilon_p/\Delta t \)).
         real(${k}$) :: res
             !! \( d\sigma/d\Delta\epsilon_p \).
-        real(${k}$) :: ep_eff
+        real(${k}$) :: ep_eff, epn, x, xp, f, df
 
+        ! Two powers instead of four: ep^(n-1) = ep^n/ep and x^(1/m-1) = x^(1/m)/x (both bases > 0 by their floors)
         ep_eff = max(ep, 1.0e-10_${k}$)
-        res = prm%B*prm%n*(ep_eff**(prm%n - 1.0_${k}$))*vp_va_rate_${k}$(prm, epd) &
-              + (prm%B*(ep_eff**prm%n)*vp_va_drate_${k}$(prm, epd))/dt
+        epn = ep_eff**prm%n
+        if (prm%m /= 0.0_${k}$) then
+            x = max(epd, VA_RATE_MIN_${k}$)
+            xp = vp_va_pow_${k}$(x, 1.0_${k}$/prm%m)
+            f = 1.0_${k}$ + prm%B1*xp - prm%B2
+            df = (prm%B1/prm%m)*(xp/x)
+        else
+            f = 1.0_${k}$ - prm%B2
+            df = 0.0_${k}$
+        end if
+        res = prm%B*prm%n*(epn/ep_eff)*f + (prm%B*epn*df)/dt
     end function vp_dstress_dep_va_${k}$
 
     #:endfor

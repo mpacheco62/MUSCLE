@@ -502,7 +502,7 @@ solvers de return mapping se reescriben en la Fase 7 (materiales declarados, D-0
        como hoy.
 7. (Golden viscoplásticas, decisión del usuario 2026-10-31) Los bugs encontrados en las leyes
    viscoplásticas **sólo se documentan** (FORD del modelo y esta lista) y se migran con los mismos
-   bits en dp; no se corrigen en la Fase 6: RK `dstress_dep` omite ∂σ/∂ep; RK y JCfull dan
+   bits en dp; no se corrigen en la Fase 6 (los de NNL y RK, **corregidos por D-061**): RK `dstress_dep` omite ∂σ/∂ep; RK y JCfull dan
    `flow_stress = 0` con epd ≤ 0; MRK y RK dan Inf en epd = epdmax y NaN por encima; MRK salta en
    epd = 0⁺ y su `dstress_dep` es 0 con epd ≤ 1e-12 y finita donde σ es NaN/Inf; con
    F = 1 − χ1·L ≤ 0 la flujo de MRK es plana (σ_u) pero sus derivadas usan F = 1e-10 y, con χ2 > 1,
@@ -518,9 +518,9 @@ solvers de return mapping se reescriben en la Fase 7 (materiales declarados, D-0
    g(σ_eq, ep); módulo `muscle_vp_overstress_laws`; Perzyna y Chaboche). API de kernel de `vp`:
    parciales `vp_dflow_dep` (∂σ/∂ep) y `vp_dflow_depd` (∂σ/∂epd) **y** la total histórica
    `vp_dstress_dep(…, dt)`, generada por defecto como parcial_ep + parcial_epd/dt (RK escribe la
-   suya: su `dt` va dentro de cada término y sacarlo cambiaría bits). Las leyes compuestas reciben
+   suya: su `dt` va dentro de cada término y sacarlo cambiaría bits; D-061 la reescribe con las derivadas recortadas). Las leyes compuestas reciben
    `sy`/`dsy_dep` (D-017.6b); `MODEL_FD` no admite diferencias en ep con σ_y congelado. RK: las
-   parciales son coherentes con su bug documentado (`vp_dflow_dep_rk = 0`). JCfull: ∂σ/∂ep analítica
+   parciales son coherentes con su bug documentado (`vp_dflow_dep_rk = 0`; corregido por D-061). JCfull: ∂σ/∂ep analítica
    nueva en la API de kernel (con test contra diferencias finitas) y su adaptador OO sigue heredando
    el numérico de la base (golden sin cambios). Las familias `vp`/`os` mantienen el paso FD actual
    (mismos bits que el numérico de las bases).
@@ -532,7 +532,12 @@ solvers de return mapping se reescriben en la Fase 7 (materiales declarados, D-0
    de esos registros actualizado). El resto de anomalías del golden de yield **sólo se documenta**
    (como D-017.7): umbral absoluto 1e-10 de `eigenvals` que descarta cortantes chicos sobre una
    hidrostática (CPB06, CPB06ex2, Yld2004); Yld2004 no exactamente insensible a la presión
-   (`linear_transform` sobre σ, f ≈ 7e-17·p con AA2090); Drucker-Prager sin `init` (K = 0) da NaN/Inf
+   (`linear_transform` sobre σ, f ≈ 7e-17·p con AA2090; **corregido el 2026-12-01**, decisión del usuario del
+   2026-11-28 en la rama de prueba `perf/tensors-compilers`, punto 22.4(b): L actúa sobre las diferencias
+   σ11 − σ33 y σ22 − σ33, como `yield_lin_apply` de CPB06ex2, y Yld2004 y Yld2004p son exactamente insensibles a
+   la presión: f(p I + τ X) = f(τ X) bit a bit, el error de f y del gradiente de un desviador chico sobre una
+   presión grande ya no crece como ε p/τ; ifx `fast=2` sin IPO quedó 11–18 % más lento en Yld2004p sp, aceptado);
+   Drucker-Prager sin `init` (K = 0) da NaN/Inf
    en las derivadas numéricas; en el ápice de Drucker-Prager la derivada analítica (subgradiente) y
    la numérica difieren; la hessiana de CPB06 con k = ±1 y un autovalor nulo es la elegida en
    `curvature`.
@@ -2395,3 +2400,122 @@ resto 17/17. El LTO de dispositivo (`-gpu=cc120,lto`) funciona y acelera 3 a 17 
 el registro completo tarda más de 2 h y 40 GB: sólo con registros reducidos.
 **Consecuencias:** con nvfortran un arreglo que quien llama no mapeó no da error en la API por lotes (`pages/integration.md`);
 UDTIO apagado; cada rodeo se revisa al cambiar de versión del compilador.
+
+## D-058 — NaN e Inf probados por sus bits donde una bandera rápida borraría la prueba (2026-12-01)
+
+**Estado:** Aceptada (decisiones del usuario 2026-11-27 en la rama de prueba `perf/tensors-compilers`, puntos 13 y 14;
+llevada a dev el 2026-12-01).
+**Contexto:** con banderas rápidas (gfortran `-Ofast`, ifx `-fp-model=fast=2`, nvfortran sin `-Kieee`) el compilador
+supone que no hay NaN ni Inf y borra las pruebas por comparación (`x /= x`, `.not. (x <= y)`, `abs(x) <= huge(x)`):
+`NORM_INF` de una matriz con NaN salía finita (las inversas no caían a LU), el pivote no finito del LU con bucles pasaba,
+`spectral_decomposition` no propagaba un NaN, `.approx.` daba `NaN == NaN`. Ningún build soportado usa esas banderas,
+pero un usuario puede compilar la biblioteca con ellas.
+**Decisión:** `fp_is_nan` y `fp_is_finite` (`muscle_math_fp`, elementales, también en el dispositivo) prueban los bits;
+se usan sólo donde hace falta y una vez por llamada: `NORM_INF` (la suma de las sumas de fila, en línea) y
+`NORM_INF_FINITE` sin la prueba para los usos internos cuya entrada ya es finita (los κ de las inversas y de
+`lu_solve`; con nvfortran la prueba por `transfer` cuesta ~3.5 ns), la suma de los |pivotes|·2⁻⁸ del LU con bucles, el
+caso n = 1 de `lu_solve`, la entrada de `spectral_decomposition` y `.approx.` de las familias y de `iden`. M33INV y
+M44INV aceptan la adjunta sólo con `0.5 <= κ` (κ ≥ 1 siempre; 0 si el determinante desbordó y la prueba `<= huge` se
+borró). En el LU desenrollado no se agrega prueba por bits: `OK_FLAG` por `merge` ya da `.false.` con un NaN, y una
+prueba bajaba LU6SOLVE/M66INV de SIMD16 a SIMD8 en la GPU Intel.
+**Verificado** (rama de prueba): 18 de 19 peldaños de banderas en verde (antes fallaban gfortran `-Ofast`, ifx
+`fast=2` y nvfortran sin `-Kieee`); CPU con IEEE sin cambio (medias 0.99–1.01); GPU Intel con las mismas instrucciones
+salvo M33INV (+1.4 %) y `spectral_decomposition` (+0.6 %), sin spill nuevo. Sin cambio de resultados con IEEE.
+**Enmienda (decisión del usuario 2026-12-02):** con ifx `Release` (biblioteca con el modelo rápido, D-042) el KAPPA
+de las inversas LU, que usa `NORM_INF_FINITE`, difiere ~1 ulp de `COND_INF` (`NORM_INF`): el test
+`math_inverses` los compara dentro de 8 ulp en vez de bit a bit, como `NORM_INF` frente a `maxval(sum(...))`.
+
+## D-059 — Tolerancia del pivote en los cuerpos LU (2026-12-01)
+
+**Estado:** Aceptada (decisión del usuario 2026-11-27 en la rama de prueba `perf/tensors-compilers`, punto 6; llevada a
+dev el 2026-12-01).
+**Contexto:** las inversas LU y `LU<n>SOLVE` declaraban singular sólo un pivote exactamente cero. Una matriz de rango
+deficiente casi nunca da un cero exacto en punto flotante: `[[1,2],[3,6]]` da un pivote de ~ε con una contracción FMA
+(nvfortran siempre, ifx `-xHost`), con κ ≈ 4e8 en sp, y `[[1,1],[1,1+ε]]` pasaba como regular sin ningún dígito
+correcto. En la GPU Intel, con el criterio viejo la GPU y la CPU discrepaban en 158 casos 3×3 casi singulares (cero
+exacto de un lado y residuo del otro).
+**Decisión:** singular si |pivote| <= N·ε·s, con s el mayor |a_ij| de la fila original que llegó a ser pivote (las escalas
+se calculan desde A antes de llenar la matriz de trabajo y se intercambian con las filas), o si el pivote no es finito.
+Es invariante ante el escalado de filas. Las adjuntas 3×3/4×4 caen al LU como antes.
+**Costo** (medido en la rama de prueba): CPU, 3×3 sin cambio, LU 6×6 desenrollada +7–11 % con ifx y nvfortran (gfortran
+igual), `LU2..7SOLVE` +15–30 % con nvfortran; GPU Intel con las escalas calculadas desde A (calcularlas desde la matriz de
+trabajo subía LU6SOLVE de 67 a 119 GRF): LU6SOLVE 909 instrucciones / 70 GRF, M66INV 1403 / 73, sin memoria privada ni
+spill. El código algo mayor deja el kernel de `cp_yld2004_swift` del lado malo del umbral de recorte de IGC (2.3 veces más
+lento; con `IGC_ControlKernelTotalSize=0` igual que antes, PROBLEMAS y `pages/integration.md`).
+**Tests:** `test_muscle_math_inverses.fypp`, `test_pivot_tolerance`: singular a precisión de trabajo y regular con filas
+de 2⁻⁴⁰ a 2⁴⁰, con todas las inversas (fallan las dos sin la tolerancia o con una escala única).
+
+## D-060 — El desviador `.dev.` desde las diferencias de las componentes normales, con `*(1/3)` (2026-12-01)
+
+**Estado:** Aceptada (decisiones del usuario 2026-11-29, propuesta suya, y 2026-12-01, en la rama de prueba
+`perf/tensors-compilers`, puntos 24.6 y 29).
+**Contexto:** `.dev.` calculaba hydro = tr/3 y a_ii − hydro. Con banderas rápidas `/3` pasa a `*(1/3)` y el desviador
+de p I sale ~1e-16 p, no 0: von Mises veía una tensión equivalente diminuta no nula con dirección de ruido O(1), y con
+gfortran `-Ofast` el Newton de Perzyna (`pz_vm_bilinear` sp) se estancaba en un residuo hidrostático (la traza del
+gradiente no era 0). El redondeo además era relativo a la traza, no al desviador.
+**Decisión:** con d12 = a11 − a22, d23 = a22 − a33, d31 = a33 − a11, las normales son (d12 − d31, d23 − d12,
+d31 − d23)·(1/3), en 2osym y 2o, todas las dimensiones y kinds: la presión se cancela antes de redondear (p I da 0 exacto
+con cualquier bandera) y el redondeo es relativo al desviador. Se escriben en un solo almacenamiento de sección: con tres
+escalares ifx `-ipo` perdía uno (la familia de D-057, PROBLEMAS). `*(1/3)` en vez de `/3` es el producto que ifx (también
+con su modelo por defecto) y las banderas rápidas generan de todos modos: gfortran, ifx y nvfortran dan los mismos bits.
+**Efecto:** con `/3` IEEE (gfortran, nvfortran) cambia 1 ulp en ~½ de las componentes normales; con ifx nada. Tiempo
+(7 rondas, un núcleo): `.dev.` sola 0.60–0.85 con gfortran (`-O3` y LTO), los demás 0.95–1.05; leyes y materiales ±5 %
+y ±2 %. GPU Intel: menos GRF en von Mises y menos spill en 5 materiales. Escalera de banderas: gfortran `-Ofast` deja
+de fallar en Perzyna; los demás peldaños igual.
+
+## D-061 — Derivadas de NNL y Rusinek-Klepaczko consistentes con los recortes de su tensión de fluencia; dirección de Newton propia (2026-12-01)
+
+**Estado:** Aceptada (decisiones del usuario 2026-11-30 y 2026-12-01 en la rama de prueba `perf/tensors-compilers`,
+puntos 27 y 28). Reemplaza las partes de NNL y RK de D-017.7 y cierra la diferencia entre tangente analítica y numérica de
+D-018.10d para las dos leyes.
+**Contexto:** las derivadas ignoraban los recortes de `flow_stress`. NNL: piso de ep en 1e-10 en la función y 1e-7 en las
+derivadas (la derivada salía 6 a 165 veces menor que la diferencia finita para ep entre los dos), sin los pisos de los
+logaritmos, a través del tope X ≤ 0.999 y del piso `eps_base`, y sin el término de X^(1/q) para X ≤ 1e-10. RK: sin
+∂σ/∂εp y con el término de n aunque n esté recortado a 0 (20 a 52 veces la diferencia finita). Newton era lento: el punto
+7 del test target de `tm_nnl_vm` llegaba a 200 iteraciones (también en la CPU), RK hasta 27 en sp y 84 en dp, y en la RTX
+un redondeo distinto bastaba para que `tm_nnl_vm` no convergiera.
+**Decisión:** (1) las derivadas parciales (`dflow_dep`, `dflow_depd`, `dstress_dep`) son las de la función recortada:
+sobre un recorte la cantidad recortada es constante; en el borde exacto, la rama recortada (las mismas comparaciones que
+`flow_stress`); NNL: el término de X^(1/q) para todo X > 0; RK: ∂σ/∂εp incluida, el umbral de σ* en `> 0` (el de la
+función). (2) `vp_newton_dstress_dep` propia (`VISCOPLASTIC_NEWTON` de `muscle_meta.py`), porque Newton parte de un punto
+donde la función recortada es plana y con la derivada exacta no avanza (NNL: ep = 0; RK: tasa 0, NaN en los 24 puntos):
+NNL, la derivada por la derecha en el piso de ep; RK, la de la tasa con piso `epmin` (como el piso de tasa de JC,
+D-018.19b). La tangente consistente usa las derivadas exactas. Alternativas descartadas: corregir sólo el término que
+frena a Newton (la tangente seguiría lejos de la numérica); para RK, la regularización original de la tasa o `epmin` sólo
+con tasa ≤ 0 (las mismas iteraciones; la primera puede llevar un iterado sobre `epdmax`, donde la función es NaN).
+**Efecto:** iteraciones del test target NNL 6–11 y RK 5–10 (antes hasta 200 y 84); tangente analítica = numérica (NNL
+~1e-9 frente a 3.5e-4, RK ≤ 1.4e-8 frente a 8.7e-2); el smoke test vuelve a exigir la convergencia de NNL (×40 y ×150);
+el test de secuencia de `closest_point_time` sin tolerancias ni topes especiales para NNL y RK; 2 registros de referencia
+del caso 6 (NNL) actualizados. Tests: formas cerradas en cada recorte y en sus bordes exactos más diferencias centrales en
+dp (`test_muscle_vp_laws_limits.fypp`); mutaciones de las líneas nuevas (NNL 80/86, las 6 sobrevivientes inalcanzables;
+RK 52/52); en una grilla densa de RK, 0 de 72963 puntos fuera; revisión independiente de las dos.
+
+## D-062 — Tensión equivalente de von Mises desde las diferencias de las tensiones normales (2026-12-01)
+
+**Estado:** Aceptada (decisión del usuario 2026-11-28 en la rama de prueba `perf/tensors-compilers`, punto 22.3; llevada a
+dev el 2026-12-01).
+**Decisión:** `yield_stress_eq_vonmises_3D` calcula
+σ_eq = [½((σ11−σ22)² + (σ22−σ33)² + (σ33−σ11)²) + 3(σ12² + σ23² + σ13²)]^½ en lugar de (3/2 s:s)^½ con s = `.dev.` σ.
+**Motivo:** 0 exacto para una tensión hidrostática con cualquier bandera (el motivo original, que D-060 también resuelve
+en `.dev.`), más preciso bajo una presión grande y sin llamar a `.dev.` ni a `.ddot.` de otros módulos: `stress_eq`
+sp 8.2→6.0 ns con gfortran, 15.3→1.9 con ifx, 25.7→9.0 con nvfortran; dp 25.3→11.0, 16.5→1.8, 36.0→13.3; las derivadas
+0.4–1.0 veces el tiempo anterior. GPU Intel: 1–2 % menos instrucciones, mismo SIMD, sin spill. Cambia el redondeo de σ_eq
+(~1 ulp).
+**Orden:** se aplica después de D-061: con las derivadas viejas de NNL, ese ulp bastaba para que `tm_nnl_vm` no
+convergiera en la RTX 5060 (punto 7 del test target al borde de 200 iteraciones).
+
+## D-063 — Potencias de la ley VA sin la ruta lenta de un resultado que se va a cero (2026-12-01)
+
+**Estado:** Aceptada (decisión del usuario 2026-11-27 en la rama de prueba `perf/tensors-compilers`, punto 18, variante
+4; llevada a dev el 2026-12-01).
+**Contexto:** con m = 0.0377 (1/m ≈ 26.5) y tasas cuasiestáticas, `epd**(1/m)` en sp da ~1e-106 → 0, y la potencia de
+precisión simple de ifx (libimf) tarda ~20 veces lo normal cuando su resultado se va a cero: `vp_dstress_dep` (4
+potencias, 2 a cero) 117 ns con ifx frente a 13.6 con gfortran.
+**Decisión:** `vp_va_pow` calcula x^e salvo cuando el exponente binario de x (de sus bits) asegura que el resultado está
+bajo la mitad del menor subnormal: entonces 0, el mismo resultado, sin evaluar la potencia; sin rama (`merge(1, x,
+zero)**e`), porque ifx con su modelo rápido evalúa la potencia en las dos ramas de un `if`. `vp_dstress_dep` usa 2
+potencias en vez de 4 (ep^(n−1) = ep^n/ep, x^(1/m−1) = x^(1/m)/x, bases > 0 por sus pisos).
+**Efecto:** `dstress_dep` sp 13.6→6.5 ns gfortran, 117→10.5 ifx, 24.5→14.0 nvfortran; dp 29.4→17.0, 29.5→22.6, 32.9→21.0.
+Cambia el redondeo (~1 ulp): contra precisión cuádruple (ep 1e-6..1, epd 1e-12..10) sp 5.46 → 5.61 ulp, dp 19.10 → 19.18.
+GPU Intel: `dstress_dep` −59 % de instrucciones, mismo SIMD, sin spill. Sin test propio: la rama nueva sólo cambia un
+resultado bajo el rango subnormal, invisible en la tensión y sus derivadas; lo cubren los tests de la familia.

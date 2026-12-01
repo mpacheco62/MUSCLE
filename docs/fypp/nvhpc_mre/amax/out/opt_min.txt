@@ -1,0 +1,35 @@
+-O0                                                -DNOSUM          max/selp/setp  0  st.local  0  ld.b32/f32  0  ptx lines  27
+-O0                                                default          max/selp/setp  1  st.local  0  ld.b32/f32  6  ptx lines  56
+-O0                                                -DFIX            max/selp/setp  7  st.local  1  ld.b32/f32  6  ptx lines  66
+-O0                                                -DNOSUM -DMAX2   max/selp/setp  1  st.local  1  ld.b32/f32  2  ptx lines  37
+-O0                                                -DNOSUM -DVOL    max/selp/setp  6  st.local  0  ld.b32/f32  6  ptx lines  51
+-O1                                                -DNOSUM          max/selp/setp  0  st.local  0  ld.b32/f32  0  ptx lines  27
+-O1                                                default          max/selp/setp  1  st.local  0  ld.b32/f32  6  ptx lines  56
+-O1                                                -DFIX            max/selp/setp  7  st.local  1  ld.b32/f32  6  ptx lines  66
+-O1                                                -DNOSUM -DMAX2   max/selp/setp  1  st.local  1  ld.b32/f32  2  ptx lines  37
+-O1                                                -DNOSUM -DVOL    max/selp/setp  6  st.local  0  ld.b32/f32  6  ptx lines  51
+-O2                                                -DNOSUM          max/selp/setp  0  st.local  0  ld.b32/f32  0  ptx lines  29
+-O2                                                default          max/selp/setp  1  st.local  0  ld.b32/f32  6  ptx lines  56
+-O2                                                -DFIX            max/selp/setp  7  st.local  1  ld.b32/f32  6  ptx lines  66
+-O2                                                -DNOSUM -DMAX2   max/selp/setp  1  st.local  1  ld.b32/f32  2  ptx lines  38
+-O2                                                -DNOSUM -DVOL    max/selp/setp  6  st.local  0  ld.b32/f32  6  ptx lines  53
+-O3                                                -DNOSUM          max/selp/setp  0  st.local  0  ld.b32/f32  0  ptx lines  29
+-O3                                                default          max/selp/setp  1  st.local  0  ld.b32/f32  6  ptx lines  54
+-O3                                                -DFIX            max/selp/setp  7  st.local  1  ld.b32/f32  6  ptx lines  64
+-O3                                                -DNOSUM -DMAX2   max/selp/setp  1  st.local  1  ld.b32/f32  2  ptx lines  38
+-O3                                                -DNOSUM -DVOL    max/selp/setp  6  st.local  0  ld.b32/f32  6  ptx lines  52
+-O3 -Kieee -Mnovect                                -DNOSUM          max/selp/setp  0  st.local  0  ld.b32/f32  0  ptx lines  29
+-O3 -Kieee -Mnovect                                default          max/selp/setp  1  st.local  0  ld.b32/f32  6  ptx lines  54
+-O3 -Kieee -Mnovect                                -DFIX            max/selp/setp 13  st.local  1  ld.b32/f32  6  ptx lines  69
+-O3 -Kieee -Mnovect                                -DNOSUM -DMAX2   max/selp/setp  1  st.local  1  ld.b32/f32  2  ptx lines  38
+-O3 -Kieee -Mnovect                                -DNOSUM -DVOL    max/selp/setp 11  st.local  0  ld.b32/f32  6  ptx lines  57
+-O3 -Kieee -Mnovect -cpp -mp -fPIC -Munixlogical   -DNOSUM          max/selp/setp  0  st.local  0  ld.b32/f32  0  ptx lines  29
+-O3 -Kieee -Mnovect -cpp -mp -fPIC -Munixlogical   default          max/selp/setp  1  st.local  0  ld.b32/f32  6  ptx lines  54
+-O3 -Kieee -Mnovect -cpp -mp -fPIC -Munixlogical   -DFIX            max/selp/setp 13  st.local  1  ld.b32/f32  6  ptx lines  69
+-O3 -Kieee -Mnovect -cpp -mp -fPIC -Munixlogical   -DNOSUM -DMAX2   max/selp/setp  1  st.local  1  ld.b32/f32  2  ptx lines  38
+-O3 -Kieee -Mnovect -cpp -mp -fPIC -Munixlogical   -DNOSUM -DVOL    max/selp/setp 11  st.local  0  ld.b32/f32  6  ptx lines  57
+-fast                                              -DNOSUM          max/selp/setp  0  st.local  0  ld.b32/f32  0  ptx lines  29
+-fast                                              default          max/selp/setp  1  st.local  0  ld.b32/f32  6  ptx lines  56
+-fast                                              -DFIX            max/selp/setp  7  st.local  1  ld.b32/f32  6  ptx lines  66
+-fast                                              -DNOSUM -DMAX2   max/selp/setp  1  st.local  1  ld.b32/f32  2  ptx lines  38
+-fast                                              -DNOSUM -DVOL    max/selp/setp  6  st.local  0  ld.b32/f32  6  ptx lines  53

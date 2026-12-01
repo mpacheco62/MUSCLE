@@ -16,5 +16,6 @@
 declare -A GPU_SKIP_TESTS=(
     ['materials-mat_batch(_openmp)?']="IGC miscompiled the closest point kernels with more than one work item (D-019.5c)"
     ['materials-mat_(kernels_target|batch_dev)_[a-z0-9_]+_dp']="IGC with the emulated FP64: device lost (not reproducible run to run)"
+    ['math-math_target_inverses_dp']="IGC with the emulated FP64: device lost"
     ['gpu-family_target_[a-z]+_dp']="Intel GPU without dp: the emulated FP64 is not reliable (user decision)"
 )

@@ -15,7 +15,9 @@ of a group once per case with the fypp define ``TARGET_CASE='<case>'``:
 - ``material``: ``<material>_<kind>``, ``mat_update`` of materials of the test registry that together
   use every model and every solver (tests/materials/test_muscle_material_kernels_target.fypp);
 - ``batch_dev``: ``<material>_<kind>``, the batch API on device memory of the materials of
-  ``BATCH_DEV_MATERIALS`` (tests/materials/test_muscle_material_batch_dev.fypp).
+  ``BATCH_DEV_MATERIALS`` (tests/materials/test_muscle_material_batch_dev.fypp);
+- ``inverses``: ``inverses_<kind>``, the inverses, LU8SOLVE and NORM_INF
+  (tests/math/test_muscle_math_inverses_target.fypp).
 """
 import sys
 from collections import namedtuple
@@ -93,6 +95,8 @@ def cases(group, kinds):
         return [f'{m}_{k}' for m in BATCH_DEV_MATERIALS for k in kinds]
     if group == 'material':
         return [f'{c[0]}_{k}' for c in MATERIAL_CASES for k in kinds]
+    if group == 'inverses':
+        return [f'inverses_{k}' for k in kinds]
     raise ValueError(f'unknown group of target tests {group!r}')
 
 
@@ -203,6 +207,6 @@ def material_case(name):
 
 if __name__ == '__main__':
     if len(sys.argv) != 3:
-        print('usage: target_cases.py tensor|family|material|batch_dev KINDS', file=sys.stderr)
+        print('usage: target_cases.py tensor|family|material|batch_dev|inverses KINDS', file=sys.stderr)
         sys.exit(2)
     print(';'.join(cases(sys.argv[1], sys.argv[2].split(';'))))

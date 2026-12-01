@@ -11,7 +11,7 @@
 #!   hardening values already evaluated (D-017.6b), and their partial derivatives are checked
 #!   against finite differences of the composed flow stress; the partial derivatives of MRK and NNL
 #!   against finite differences of the flow stress (dp) or against the dp functions (sp);
-#! - documented bugs and limits (D-017.7): RK dflow_dep = 0, flow stress 0 (RK) or sigma_u
+#! - documented bugs and limits (D-017.7): flow stress 0 (RK) or sigma_u
 #!   (MRK) at epd <= 0; the rate floor epmin of Johnson-Cook and of full Johnson-Cook (D-043);
 #!   dstress_dep with dt = 0 as the original code (MRK 0 at epd <= 1e-12; VA and NNL +Inf or NaN, values of the original code);
 #! - the finite-difference derivatives (FD_DERIV) and the total derivative on test-only laws, against
@@ -397,7 +397,8 @@ contains
 
     function test_rk_${k}$() result(passed)
         !! Rusinek-Klepaczko (self-contained) against its flow stress and its rate derivative inside
-        !! the domain; documented bugs (D-017.7): dflow_dep = 0, flow_stress = 0 for epd <= 0.
+        !! the domain, with d/dep and the clamp of sigma* (the clamp of n: test_vp_limits); documented limit
+        !! (D-017.7): flow_stress = 0 for epd <= 0.
         use muscle_vp_laws, only : vp_flow_stress, vp_dflow_dep, vp_dflow_depd, vp_dstress_dep, vp_rk_${k}$
         logical :: passed
         real(${k}$), parameter :: TOL = ${TOL_K[k]}$_${k}$
@@ -435,20 +436,24 @@ contains
                     s = bv*exp(nv*log(kb))
                     if (sf > 0.0_dp) s = s + sig0*exp(m*log(sf))
                     call check_approx(passed, '${k}$ RK flow_stress', vp_flow_stress(r(p), ep, epd), real(s, ${k}$), TOL)
-                    ! d/depd of B, n and sigma*, with d log10(1/epd)/depd = -1/(epd ln 10)
+                    ! d/depd of B, n (0 where n is clamped at 0) and sigma* (0 where it is), with
+                    ! d log10(1/epd)/depd = -1/(epd ln 10)
                     db = b0*nu*exp((-nu - 1.0_dp)*log(lm))/(e*log(10.0_dp))
-                    dn = -n0*d2/(e*log(10.0_dp))
+                    dn = 0.0_dp
+                    if (1.0_dp - d2*ld > 0.0_dp) dn = -n0*d2/(e*log(10.0_dp))
                     ds = 0.0_dp
-                    if (sf > 1.0e-10_dp) ds = sig0*m*exp((m - 1.0_dp)*log(sf))*d1/(e*log(10.0_dp))
+                    if (sf > 0.0_dp) ds = sig0*m*exp((m - 1.0_dp)*log(sf))*d1/(e*log(10.0_dp))
                     call check_approx(passed, '${k}$ RK dflow_depd', vp_dflow_depd(r(p), ep, epd), &
                                       real(db*exp(nv*log(kb)) + bv*exp(nv*log(kb))*log(kb)*dn + ds, ${k}$), TOL)
-                    call check_approx(passed, '${k}$ RK dflow_dep (D-017.7)', vp_dflow_dep(r(p), ep, epd), 0.0_${k}$, 0.0_${k}$)
-                    call check_approx(passed, '${k}$ RK dstress_dep(dt = 1) = dflow_depd', &
-                                      vp_dstress_dep(r(p), ep, epd, 1.0_${k}$), vp_dflow_depd(r(p), ep, epd), 0.0_${k}$)
+                    call check_approx(passed, '${k}$ RK dflow_dep', vp_dflow_dep(r(p), ep, epd), &
+                                      real(bv*nv*exp((nv - 1.0_dp)*log(kb)), ${k}$), TOL)
+                    call check_approx(passed, '${k}$ RK dstress_dep(dt = 1) = dflow_dep + dflow_depd', &
+                                      vp_dstress_dep(r(p), ep, epd, 1.0_${k}$), &
+                                      vp_dflow_dep(r(p), ep, epd) + vp_dflow_depd(r(p), ep, epd), 0.0_${k}$)
                     do it = 1, size(DTS)
-                        call check_approx(passed, '${k}$ RK dstress_dep = dflow_depd/dt', &
+                        call check_approx(passed, '${k}$ RK dstress_dep = dflow_dep + dflow_depd/dt', &
                                           vp_dstress_dep(r(p), ep, epd, real(DTS(it), ${k}$)), &
-                                          vp_dflow_depd(r(p), ep, epd)/real(DTS(it), ${k}$), &
+                                          vp_dflow_dep(r(p), ep, epd) + vp_dflow_depd(r(p), ep, epd)/real(DTS(it), ${k}$), &
                                           ${'1.0e-6_sp' if k == 'sp' else '1.0e-14_dp'}$)
                     end do
                 end do

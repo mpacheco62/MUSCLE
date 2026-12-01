@@ -21,8 +21,8 @@
 #:set NO_ELASTIC_DOMAIN = ('rk',)
 #! Viscoplastic laws whose plastic points (x40, x150) do not all converge (the others must, D-018.19b):
 #! rk (no elastic domain, above), mrk (x150: plastic strain rates above epdmax, NaN,
-#! D-018.2) and nnl (x40 in dp: 200 iterations; not covered by D-018.19, see docs/fypp/PROBLEMAS.md)
-#:set NOT_CONVERGED = NO_ELASTIC_DOMAIN + ('mrk', 'nnl')
+#! D-018.2); nnl converges since its derivatives follow the clamps of its flow stress (D-061)
+#:set NOT_CONVERGED = NO_ELASTIC_DOMAIN + ('mrk',)
 #! Near F = I (dp, D-018.19a): elastic steps of the finite strain materials at the strain amplitudes
 #! SMALL_AMP, |sigma - C:eps| <= SMALL_COEF amp |C:eps| with C the returned tangent [measured 6.3 amp,
 #! total Lagrangian at 1e-8; before D-018.19a the logarithmic strains lost their deviatoric part below ~3e-6]
