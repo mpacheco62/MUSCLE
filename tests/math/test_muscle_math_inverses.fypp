@@ -497,7 +497,7 @@ contains
 
     subroutine test_lu_kappa_${k}$(passed)
         !! Optional KAPPA of the LU inverses M55INV/M66INV/M99INV in `real(${k}$)` (D-012):
-        !! - KAPPA == COND_INF(A, AINV) bitwise for a regular matrix, huge(1.0_${k}$) if singular;
+        !! - KAPPA == COND_INF(A, AINV) within 8 ulp for a regular matrix, huge(1.0_${k}$) if singular;
         !! - AINV and OK_FLAG are bitwise the same with and without KAPPA.
         use muscle_kinds, only : ${k}$
         use muscle_math_inverses, only : M55INV, M66INV, M99INV, COND_INF
@@ -542,8 +542,11 @@ contains
                                   y(1:n,1:n), x(1:n,1:n), tol=0.0_${k}$)
                 if (c == 1) then
                     call check_true(passed, trim(tag) // ": ok", ok)
+                    ! Within 8 ulp, not bit for bit: KAPPA takes NORM_INF_FINITE inlined in the LU body and COND_INF takes
+                    ! NORM_INF; the fast floating point model of the library may group their sums differently (D-042,
+                    ! D-058; 1 ulp measured with ifx Release, [sp] 5x5)
                     call check_approx(passed, trim(tag) // ": KAPPA == COND_INF(A, AINV)", kap, &
-                                      COND_INF(a(1:n,1:n), x(1:n,1:n)), tol=0.0_${k}$)
+                                      COND_INF(a(1:n,1:n), x(1:n,1:n)), tol=8*epsilon(1.0_${k}$))
                 else
                     call check_true(passed, trim(tag) // ": not ok", .not. ok)
                     call check_true(passed, trim(tag) // ": KAPPA == huge", kap == huge(1.0_${k}$))

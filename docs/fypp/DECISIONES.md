@@ -2421,6 +2421,9 @@ prueba bajaba LU6SOLVE/M66INV de SIMD16 a SIMD8 en la GPU Intel.
 **Verificado** (rama de prueba): 18 de 19 peldaños de banderas en verde (antes fallaban gfortran `-Ofast`, ifx
 `fast=2` y nvfortran sin `-Kieee`); CPU con IEEE sin cambio (medias 0.99–1.01); GPU Intel con las mismas instrucciones
 salvo M33INV (+1.4 %) y `spectral_decomposition` (+0.6 %), sin spill nuevo. Sin cambio de resultados con IEEE.
+**Enmienda (decisión del usuario 2026-12-02):** con ifx `Release` (biblioteca con el modelo rápido, D-042) el KAPPA
+de las inversas LU, que usa `NORM_INF_FINITE`, difiere ~1 ulp de `COND_INF` (`NORM_INF`): el test
+`math_inverses` los compara dentro de 8 ulp en vez de bit a bit, como `NORM_INF` frente a `maxval(sum(...))`.
 
 ## D-059 — Tolerancia del pivote en los cuerpos LU (2026-12-01)
 
