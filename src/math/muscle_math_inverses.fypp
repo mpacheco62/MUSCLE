@@ -148,9 +148,8 @@ module muscle_math_inverses
             tot = tot + s
         end do
         ! NaN test on the bits (inline: a call into muscle_math_fp costs a call without LTO)
-        #:set IKN = 'int32' if k == 'sp' else 'int64'
-        #:set INFN = "int(z'7F800000', int32)" if k == 'sp' else "int(z'7FF0000000000000', int64)"
-        if (iand(transfer(tot, 0_${IKN}$), huge(0_${IKN}$)) > ${INFN}$) nrm = tot
+        #:set IKN, NEN, NFN = FP_BITS[k][0:3]
+        if (iand(transfer(tot, 0_${IKN}$), huge(0_${IKN}$)) > shiftl(int(${2**NEN - 1}$, ${IKN}$), ${NFN}$)) nrm = tot
     end function NORM_INF_${k}$
 
     pure function NORM_INF_FINITE_${k}$(A) result(nrm)
