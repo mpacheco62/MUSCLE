@@ -1,0 +1,122 @@
+! SPDX-License-Identifier: GPL-3.0-or-later
+! Copyright (C) 2025 Matias Pacheco-Alarcon <matias.pacheco.a@gmail.com>
+#:include "muscle_common.fypp"
+#! The inverses M33INV, M44INV (adjugate or LU), M66INV, M99INV (LU with loops), LU8SOLVE and NORM_INF called from a
+#! `pure`, `@:DEVICE()` point procedure inside an `!$omp target teams distribute parallel do` region, against the same
+#! procedure on the CPU (testing.md, GPU): regular points, a singular one, one with a NaN entry (every inverse fails,
+#! NORM_INF is NaN) and one whose 3x3 and 4x4 determinants overflow (solved by LU). One test per kind (fypp define
+#! TARGET_CASE = 'inverses_<kind>', tests/gpu/target_cases.py), so that a device without FP64 can leave dp out
+#! (tools/gpu_skip_tests.sh).
+#:set K = TARGET_CASE.split('_')[1]
+#! Packed output of inv_kernel: M33INV (9 + kappa), M44INV (16 + 1), M66INV (36 + 1), LU8SOLVE (8 + 1), M99INV (81 + 1),
+#! NORM_INF of the 3x3; first index of each block
+#:set IB = {'3': 1, '4': 11, '6': 28, '8': 65, '9': 74, 'n': 156}
+#:set NOUTI = 156
+
+module test_math_inverses_target_funcs
+    !! Point procedure (kernel) that calls the inverses, in `real(${K}$)`.
+    use muscle_kinds, only : ${K}$
+    use muscle_math_lu_solve, only : LU8SOLVE
+    use muscle_math_inverses, only : M33INV, M44INV, M66INV, M99INV, NORM_INF
+    implicit none
+    private
+
+    integer, parameter, public :: NOUTI = ${NOUTI}$
+        !! Size of the packed output of inv_kernel.
+    public :: inv_kernel
+
+contains
+
+    pure subroutine inv_kernel(a, out, ok)
+        !! The inverses and the 8x8 solve of the leading blocks of the 9x9 `a` (right-hand side of LU8SOLVE: its
+        !! 9th column), with their condition numbers, and NORM_INF of the 3x3 block; packed in `out` (zero for a
+        !! failed one), the flags in `ok` (3x3, 4x4, 6x6, 8x8, 9x9).
+        @:DEVICE()
+        real(${K}$), intent(in) :: a(9, 9)
+        real(${K}$), intent(out) :: out(NOUTI)
+        logical, intent(out) :: ok(5)
+        real(${K}$) :: i3(3, 3), i4(4, 4), i6(6, 6), x8(8), i9(9, 9), kap(5)
+
+        out = 0.0_${K}$
+        call M33INV(a(1:3, 1:3), i3, ok(1), kap(1))
+        call M44INV(a(1:4, 1:4), i4, ok(2), kap(2))
+        call M66INV(a(1:6, 1:6), i6, ok(3), kap(3))
+        call LU8SOLVE(a(1:8, 1:8), a(1:8, 9), x8, ok(4), kap(4))
+        call M99INV(a, i9, ok(5), kap(5))
+        if (ok(1)) out(${IB['3']}$:${IB['3'] + 9}$) = [reshape(i3, [9]), kap(1)]
+        if (ok(2)) out(${IB['4']}$:${IB['4'] + 16}$) = [reshape(i4, [16]), kap(2)]
+        if (ok(3)) out(${IB['6']}$:${IB['6'] + 36}$) = [reshape(i6, [36]), kap(3)]
+        if (ok(4)) out(${IB['8']}$:${IB['8'] + 8}$) = [x8, kap(4)]
+        if (ok(5)) out(${IB['9']}$:${IB['9'] + 81}$) = [reshape(i9, [81]), kap(5)]
+        out(${IB['n']}$) = NORM_INF(a(1:3, 1:3))
+    end subroutine inv_kernel
+
+end module test_math_inverses_target_funcs
+
+program test_math_inverses_target
+    !! M33INV, M44INV, M66INV, LU8SOLVE, M99INV and NORM_INF in a target region = CPU, `real(${K}$)`, on 9x9
+    !! matrices with entries in eighths (exact sums) and a dominant diagonal: random points; point 1 with row 3
+    !! = row 1 + row 2 (every block singular: all flags false); point 2 with a NaN entry on the diagonal (all
+    !! flags false, NORM_INF NaN); point 3 scaled by 2^e with the 3x3 and 4x4 determinants beyond huge (their
+    !! adjugate path must fall back to LU: all flags true). Each result within its condition number.
+    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan, ieee_is_nan
+    use omp_lib, only : omp_is_initial_device
+    use muscle_kinds, only : ${K}$, dp
+    use muscle_test_utils, only : check_true, check_target, check_target_ran
+    use muscle_test_helpers, only : park_miller, rnd
+    use test_math_inverses_target_funcs
+    implicit none
+
+    integer, parameter :: NP = 32
+    logical :: passed
+    real(${K}$) :: a(9, 9, NP), out_t(NOUTI, NP), out_c(NOUTI, NP)
+    logical :: ok_t(5, NP), ok_c(5, NP), expect(5, NP), host
+    type(park_miller) :: rng
+    integer :: i, j, n
+
+    passed = .true.
+    rng = park_miller(20261127)
+    do n = 1, NP
+        do j = 1, 9
+            do i = 1, 9
+                a(i, j, n) = real(nint(16.0_dp*rnd(rng)) - 8, ${K}$)/8.0_${K}$
+            end do
+            a(j, j, n) = a(j, j, n) + 12.0_${K}$
+        end do
+    end do
+    a(3, :, 1) = a(1, :, 1) + a(2, :, 1)
+    a(2, 2, 2) = ieee_value(1.0_${K}$, ieee_quiet_nan)
+    ! 2^e with 3e > maxexponent (sp 128, dp 1024): the 3x3 and 4x4 determinants overflow, products of two entries do not
+    a(:, :, 3) = a(:, :, 3)*2.0_${K}$**${46 if K == 'sp' else 368}$
+    expect = .true.
+    expect(:, 1:2) = .false.
+
+    host = .true.
+    !$omp target teams distribute parallel do map(to: a) map(from: out_t, ok_t) map(tofrom: host)
+    do n = 1, NP
+        if (n == 1) host = omp_is_initial_device()
+        call inv_kernel(a(:, :, n), out_t(:, n), ok_t(:, n))
+    end do
+    !$omp end target teams distribute parallel do
+
+    do n = 1, NP
+        call inv_kernel(a(:, :, n), out_c(:, n), ok_c(:, n))
+    end do
+
+    call check_target_ran(passed, '${K}$ inverses', host)
+    call check_true(passed, '${K}$ inverses: flags on the CPU (singular, NaN, overflowing det)', all(ok_c .eqv. expect))
+    call check_true(passed, '${K}$ inverses: flags target region = CPU', all(ok_t .eqv. ok_c))
+    call check_true(passed, '${K}$ NORM_INF with a NaN entry is NaN (target region and CPU)', &
+                    ieee_is_nan(out_t(${IB['n']}$, 2)) .and. ieee_is_nan(out_c(${IB['n']}$, 2)))
+    out_t(${IB['n']}$, 2) = 0.0_${K}$
+    out_c(${IB['n']}$, 2) = 0.0_${K}$
+    ! Each block within its condition number (its last entry; 1 for a failed one, all zero)
+    #:for b, nb in [('3', 9), ('4', 16), ('6', 36), ('8', 8), ('9', 81)]
+    call check_target(passed, '${K}$ ${'LU8SOLVE' if b == '8' else 'M' + b + b + 'INV'}$: target region = CPU', &
+                      out_t(${IB[b]}$:${IB[b] + nb}$, :), out_c(${IB[b]}$:${IB[b] + nb}$, :), .not. host, &
+                      amp=max(1.0_${K}$, out_c(${IB[b] + nb}$, :)))
+    #:endfor
+    call check_target(passed, '${K}$ NORM_INF: target region = CPU', out_t(${IB['n']}$:${IB['n']}$, :), &
+                      out_c(${IB['n']}$:${IB['n']}$, :), .not. host)
+    if (.not. passed) stop 1
+end program test_math_inverses_target
