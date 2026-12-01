@@ -82,8 +82,9 @@ contains
             !! \( x^e \).
         logical :: zero
 
-        ! E = biased exponent - (bias - 1): an upper bound of log2(x) also for a subnormal x
-        zero = e*real(ibits(transfer(x, 0_${IK}$), ${NF}$, ${NE}$) - ${2**(NE - 1) - 2}$, ${k}$) <= -VA_POW_UF_${k}$ &
+        ! E = biased exponent - (bias - 1): an upper bound of log2(x) also for a subnormal x (a default integer: the
+        ! conversion of a 64-bit integer to real is a runtime call in AMDGCN device code)
+        zero = e*real(int(ibits(transfer(x, 0_${IK}$), ${NF}$, ${NE}$)) - ${2**(NE - 1) - 2}$, ${k}$) <= -VA_POW_UF_${k}$ &
                .and. e > 0.0_${k}$
         ! The power of 1 when the result is 0, not a branch: ifx (fast model) evaluates x**e on both sides of an `if`
         r = merge(1.0_${k}$, x, zero)**e
