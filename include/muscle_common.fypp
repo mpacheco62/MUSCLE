@@ -28,6 +28,15 @@
 #! Terms of the family `norm` of a 2nd-order tensor: norm_terms(layout('2Osym', '3D'), 'a%vals')
 #:set norm_terms = muscle_meta.norm_terms
 
+#! Bit pattern of the IEEE quiet NaN per kind, identical to ieee_value(1.0_k, ieee_quiet_nan)
+#:set NAN_BITS = {'sp': ('int32', "z'7FC00000'"), 'dp': ('int64', "z'7FF8000000000000'")}
+#! IEEE binary layout per kind, for the code that reads the bits of a real (muscle_math_fp, NORM_INF, the VA
+#! powers, their tests): integer kind of the bits, exponent field width, fraction width, bias - 1 (exponent of a
+#! normal x = biased exponent - (bias - 1)) and 1 - (bias - 1) - fraction width (exponent of a subnormal x = bit
+#! length of its fraction + that). Unpack with `#:set IK, NE, NF, B1, SUB = FP_BITS[k]`; the bits of +Inf are
+#! shiftl(int(2**NE - 1, IK), NF).
+#:set FP_BITS = {'sp': ('int32', 8, 23, 126, -149), 'dp': ('int64', 11, 52, 1022, -1074)}
+
 #! Identity tensors (dimension independent): IDENTITIES = ['2O', '4O3T', '4O4T'] (unscaled names,
 #! the scaled ones append 'S'); type names: ${iname('2O')}$ -> iden_2O, ${iname('2OS', k)}$ ->
 #! iden_2OS_dp; iden_matrix(name, one, half, zero): rows of the matrix shown by their output.

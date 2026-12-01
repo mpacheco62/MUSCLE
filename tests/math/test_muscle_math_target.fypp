@@ -127,8 +127,7 @@ program test_math_kernels_target
 contains
     #:for k in REAL_KINDS
 
-    #:set IKN = 'int32' if k == 'sp' else 'int64'
-    #:set NFN = 23 if k == 'sp' else 52
+    #:set IKN, NFN = FP_BITS[k][0], FP_BITS[k][2]
     function test_fp_is_nan_${k}$() result(passed)
         !! fp_is_nan in `real(${k}$)`, against values built from their bits (the truth does not come from a
         !! floating-point comparison): NaN with the smallest and the largest fraction, quiet and signaling,
@@ -186,12 +185,12 @@ contains
         do i = 1, n
             ! A subnormal that compares equal to zero: the CPU treats denormals as zero (DAZ, the default
             ! of ifx), and so does the reference (0); fp_exponent reads the bits (still exact)
-            if (transfer(x(i), 0_${'int32' if k == 'sp' else 'int64'}$) /= 0 .and. .not. (abs(x(i)) > 0.0_${k}$)) cycle
+            if (transfer(x(i), 0_${FP_BITS[k][0]}$) /= 0 .and. .not. (abs(x(i)) > 0.0_${k}$)) cycle
             call check_true(passed, '${k}$ fp_exponent = exponent', fp_exponent(x(i)) == exponent_ref_${k}$(x(i)))
         end do
     end function test_fp_exponent_${k}$
 
-    #:set IK = 'int32' if k == 'sp' else 'int64'
+    #:set IK = FP_BITS[k][0]
     function test_fp_scale_${k}$() result(passed)
         !! fp_scale = x 2^n rounded once (scale_ref, CPU), bit for bit, in `real(${k}$)`: the values of the fp_exponent
         !! test plus subnormal significands with every last-bits pattern (ties to even up and down, above

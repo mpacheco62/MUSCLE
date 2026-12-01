@@ -168,7 +168,12 @@ contains
         logical :: ok
         integer :: ip
 
+        #:if defined('MUSCLE_GPU_NVHPC')
+        ! nvfortran (26.9) rejects the present modifier (D-057): map(alloc: ...) keeps the mapped arrays (no transfer)
+        !$omp target teams distribute parallel do map(alloc: a, ainv, okf) private(aa, bb, ok)
+        #:else
         !$omp target teams distribute parallel do map(present, alloc: a, ainv, okf) private(aa, bb, ok)
+        #:endif
         do ip = 1, np
             aa = a(:, :, ip)
             $:callv(v, N, k, 'aa', 'bb', 'ok')

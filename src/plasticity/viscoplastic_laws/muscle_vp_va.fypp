@@ -62,9 +62,7 @@ module muscle_vp_va
 
 contains
     #:for k in REAL_KINDS
-    #:set IK = 'int32' if k == 'sp' else 'int64'
-    #:set NF = 23 if k == 'sp' else 52
-    #:set NE = 8 if k == 'sp' else 11
+    #:set IK, NE, NF, B1 = FP_BITS[k][0:4]
     pure function vp_va_pow_${k}$(x, e) result(r)
         !! \( x^e \) for \( x > 0 \), without evaluating the power when it certainly rounds to 0: with
         !! \( x = f\,2^E \), \( f \in [0.5, 1) \) (\( E \) from the bits of \( x \)), \( x^e < 2^{eE} \) for
@@ -84,50 +82,40 @@ contains
 
         ! E = biased exponent - (bias - 1): an upper bound of log2(x) also for a subnormal x (a default integer: the
         ! conversion of a 64-bit integer to real is a runtime call in AMDGCN device code)
-        zero = e*real(int(ibits(transfer(x, 0_${IK}$), ${NF}$, ${NE}$)) - ${2**(NE - 1) - 2}$, ${k}$) <= -VA_POW_UF_${k}$ &
+        zero = e*real(int(ibits(transfer(x, 0_${IK}$), ${NF}$, ${NE}$)) - ${B1}$, ${k}$) <= -VA_POW_UF_${k}$ &
                .and. e > 0.0_${k}$
         ! The power of 1 when the result is 0, not a branch: ifx (fast model) evaluates x**e on both sides of an `if`
         r = merge(1.0_${k}$, x, zero)**e
         if (zero) r = 0.0_${k}$
     end function vp_va_pow_${k}$
 
-    pure function vp_va_rate_${k}$(prm, epd) result(f)
-        !! Rate factor \( 1 + B_1 \dot{\bar\epsilon}_p^{1/m} - B_2 \) of the VA model in `real(${k}$)`
-        !! (\( 1 - B_2 \) if \( m = 0 \)), at the floored rate.
+    pure subroutine vp_va_rate_terms_${k}$(prm, epd, f, df)
+        !! Rate factor \( f = 1 + B_1 x^{1/m} - B_2 \) of the VA model in `real(${k}$)` and its derivative
+        !! \( df = (B_1/m) x^{1/m - 1} \), at the floored rate \( x = \max(\dot\epsilon_p, 10^{-12}) \)
+        !! (\( f = 1 - B_2 \), \( df = 0 \) if \( m = 0 \)). One power for both: \( x^{1/m - 1} = x^{1/m}/x \) (D-063);
+        !! where \( x^{1/m} \) is subnormal its quotient keeps fewer bits, and where it rounds to 0, \( df = 0 \).
         implicit none
         @:DEVICE()
         type(vp_va_${k}$), intent(in) :: prm
             !! Parameters.
         real(${k}$), intent(in) :: epd
             !! Equivalent plastic strain rate.
-        real(${k}$) :: f
+        real(${k}$), intent(out) :: f
             !! Rate factor.
+        real(${k}$), intent(out) :: df
+            !! Derivative of the rate factor.
+        real(${k}$) :: x, xp
 
         if (prm%m /= 0.0_${k}$) then
-            f = 1.0_${k}$ + prm%B1*vp_va_pow_${k}$(max(epd, VA_RATE_MIN_${k}$), 1.0_${k}$/prm%m) - prm%B2
+            x = max(epd, VA_RATE_MIN_${k}$)
+            xp = vp_va_pow_${k}$(x, 1.0_${k}$/prm%m)
+            f = 1.0_${k}$ + prm%B1*xp - prm%B2
+            df = (prm%B1/prm%m)*(xp/x)
         else
             f = 1.0_${k}$ - prm%B2
-        end if
-    end function vp_va_rate_${k}$
-
-    pure function vp_va_drate_${k}$(prm, epd) result(df)
-        !! Derivative \( (B_1/m) \dot{\bar\epsilon}_p^{1/m - 1} \) of the rate factor of the VA model in
-        !! `real(${k}$)` (0 if \( m = 0 \)), at the floored rate.
-        implicit none
-        @:DEVICE()
-        type(vp_va_${k}$), intent(in) :: prm
-            !! Parameters.
-        real(${k}$), intent(in) :: epd
-            !! Equivalent plastic strain rate.
-        real(${k}$) :: df
-            !! Derivative of the rate factor.
-
-        if (prm%m /= 0.0_${k}$) then
-            df = (prm%B1/prm%m)*vp_va_pow_${k}$(max(epd, VA_RATE_MIN_${k}$), 1.0_${k}$/prm%m - 1.0_${k}$)
-        else
             df = 0.0_${k}$
         end if
-    end function vp_va_drate_${k}$
+    end subroutine vp_va_rate_terms_${k}$
 
     pure function vp_flow_stress_va_${k}$(prm, ep, epd) &
         & result(res)
@@ -142,7 +130,10 @@ contains
             !! Equivalent plastic strain rate \( \dot\epsilon_p \).
         real(${k}$) :: res
             !! \( \sigma \).
-        res = prm%B*(max(ep, 1.0e-10_${k}$)**prm%n)*vp_va_rate_${k}$(prm, epd) + prm%sig_u
+        real(${k}$) :: f, df
+
+        call vp_va_rate_terms_${k}$(prm, epd, f, df)
+        res = prm%B*(max(ep, 1.0e-10_${k}$)**prm%n)*f + prm%sig_u
     end function vp_flow_stress_va_${k}$
 
     pure function vp_dflow_dep_va_${k}$(prm, ep, epd) &
@@ -159,7 +150,10 @@ contains
             !! Equivalent plastic strain rate \( \dot\epsilon_p \).
         real(${k}$) :: res
             !! \( \partial\sigma/\partial\epsilon_p \).
-        res = prm%B*prm%n*(max(ep, 1.0e-10_${k}$)**(prm%n - 1.0_${k}$))*vp_va_rate_${k}$(prm, epd)
+        real(${k}$) :: f, df
+
+        call vp_va_rate_terms_${k}$(prm, epd, f, df)
+        res = prm%B*prm%n*(max(ep, 1.0e-10_${k}$)**(prm%n - 1.0_${k}$))*f
     end function vp_dflow_dep_va_${k}$
 
     pure function vp_dflow_depd_va_${k}$(prm, ep, epd) &
@@ -176,7 +170,10 @@ contains
             !! Equivalent plastic strain rate \( \dot\epsilon_p \).
         real(${k}$) :: res
             !! \( \partial\sigma/\partial\dot\epsilon_p \).
-        res = prm%B*(max(ep, 1.0e-10_${k}$)**prm%n)*vp_va_drate_${k}$(prm, epd)
+        real(${k}$) :: f, df
+
+        call vp_va_rate_terms_${k}$(prm, epd, f, df)
+        res = prm%B*(max(ep, 1.0e-10_${k}$)**prm%n)*df
     end function vp_dflow_depd_va_${k}$
 
     pure function vp_dstress_dep_va_${k}$(prm, ep, epd, dt) &
@@ -196,20 +193,12 @@ contains
             !! Time step \( \Delta t \) (\( \dot\epsilon_p = \Delta\epsilon_p/\Delta t \)).
         real(${k}$) :: res
             !! \( d\sigma/d\Delta\epsilon_p \).
-        real(${k}$) :: ep_eff, epn, x, xp, f, df
+        real(${k}$) :: ep_eff, epn, f, df
 
-        ! Two powers instead of four: ep^(n-1) = ep^n/ep and x^(1/m-1) = x^(1/m)/x (both bases > 0 by their floors)
+        ! Two powers instead of four: ep^(n-1) = ep^n/ep (base > 0 by its floor) and one power for f and df
         ep_eff = max(ep, 1.0e-10_${k}$)
         epn = ep_eff**prm%n
-        if (prm%m /= 0.0_${k}$) then
-            x = max(epd, VA_RATE_MIN_${k}$)
-            xp = vp_va_pow_${k}$(x, 1.0_${k}$/prm%m)
-            f = 1.0_${k}$ + prm%B1*xp - prm%B2
-            df = (prm%B1/prm%m)*(xp/x)
-        else
-            f = 1.0_${k}$ - prm%B2
-            df = 0.0_${k}$
-        end if
+        call vp_va_rate_terms_${k}$(prm, epd, f, df)
         res = prm%B*prm%n*(epn/ep_eff)*f + (prm%B*epn*df)/dt
     end function vp_dstress_dep_va_${k}$
 

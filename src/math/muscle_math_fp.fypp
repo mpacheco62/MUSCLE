@@ -1,12 +1,7 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
 ! Copyright (C) 2025 Matias Pacheco-Alarcon <matias.pacheco.a@gmail.com>
 #:include "muscle_common.fypp"
-#! Bit pattern of the IEEE quiet NaN per kind, identical to ieee_value(1.0_k, ieee_quiet_nan)
-#:set NAN_BITS = {'sp': ('int32', "z'7FC00000'"), 'dp': ('int64', "z'7FF8000000000000'")}
-#! IEEE binary layout per kind for fp_exponent and fp_scale: integer kind of the bits, exponent field width,
-#! fraction width, bias - 1 (exponent of a normal x = biased exponent - (bias - 1)) and
-#! 1 - (bias - 1) - fraction width (exponent of a subnormal x = bit length of its fraction + that)
-#:set FP_BITS = {'sp': ('int32', 8, 23, 126, -149), 'dp': ('int64', 11, 52, 1022, -1074)}
+#! NAN_BITS and FP_BITS (IEEE layout per kind): muscle_common.fypp
 
 module muscle_math_fp
     !! Floating-point utilities for kernel code: replacements, built from the IEEE bits, of the IEEE
