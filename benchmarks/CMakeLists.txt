@@ -92,6 +92,9 @@ if(NOT MUSCLE_MATERIALS)
         endforeach()
         set_source_files_properties(${_bench_linalg_gpu} PROPERTIES Fortran_PREPROCESS ON)
         add_muscle_benchmark(linalg_gpu ${_bench_linalg_gpu})
+        # Its own module directory: bench_linalg (with real128) compiles the same module bench_linalg_candidates
+        set_target_properties(bench_linalg_gpu PROPERTIES
+                              Fortran_MODULE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/modules_linalg_gpu")
     endif()
 
     # Batch API GPU vs CPU (Phase 8, D-019): one executable bench_batch_gpu_<material>_<kind> per case of
@@ -121,5 +124,11 @@ if(NOT MUSCLE_MATERIALS)
         set_source_files_properties("${_out}" PROPERTIES Fortran_PREPROCESS ON)
         add_muscle_benchmark(batch_gpu_${_case} "${_out}")
         target_link_libraries(bench_batch_gpu_${_case} PRIVATE muscle_test_utils)
+        if(MUSCLE_COMPILER STREQUAL "intel" AND NOT MUSCLE_GPU_ENABLED)
+            # ifx: omp_target_alloc/memcpy only work in a program compiled with offload (D-039), as the target
+            # tests; run the CPU build with OMP_TARGET_OFFLOAD=DISABLED (the host is then the only device)
+            target_compile_options(bench_batch_gpu_${_case} PRIVATE ${MUSCLE_FLAGS_HOST_OFFLOAD})
+            target_link_options(bench_batch_gpu_${_case} PRIVATE ${MUSCLE_FLAGS_HOST_OFFLOAD})
+        endif()
     endforeach()
 endif()

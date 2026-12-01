@@ -8,18 +8,18 @@
 #:set MATS = ['kin_ml_vm_bilinear', 'kin_sl_vm_bilinear', 'kin_ul_vm_bilinear']
 program bench_kin_kernel
     use, intrinsic :: iso_fortran_env, only : int64
-    use muscle_kinds, only : sp, dp, NEWTON_TOL_sp, NEWTON_TOL_dp
+    use muscle_kinds, only : ${', '.join(REAL_KINDS + ['NEWTON_TOL_' + k for k in REAL_KINDS])}$
     #:for m in MATS
-    use muscle_mat_${m}$, only : mat_${m}$_sp, mat_${m}$_dp, mat_init_${m}$, muscle_point_${m}$, &
-        & MAT_${m.upper()}$_NSTATE
+    use muscle_mat_${m}$, only : ${', '.join('mat_' + m + '_' + k for k in REAL_KINDS)}$, mat_init_${m}$, &
+        & muscle_point_${m}$, MAT_${m.upper()}$_NSTATE
     #:endfor
     implicit none
     integer, parameter :: NPTS = 20000, NREP = 5
-    #:for k in ['sp', 'dp']
+    #:for k in REAL_KINDS
     call run_${k}$()
     #:endfor
 contains
-    #:for k in ['sp', 'dp']
+    #:for k in REAL_KINDS
     subroutine run_${k}$()
         real(${k}$) :: fn(9), f(9, NPTS), r(3, 3), e(3, 3), x(3, 3), c, s, ang, ax(3), amp, props(6), sig(6), dd(6, 6)
         real(${k}$) :: chk
