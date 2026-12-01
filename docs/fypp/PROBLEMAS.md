@@ -70,7 +70,7 @@ Estados:
 | Problema | Dónde | Estado | Ref. |
 |---|---|---|---|
 | Derivadas analíticas NaN (0/0) con tensión equivalente nula | von Mises, Hill48, CPB06, CPB06ex2, Yld2004 | Corregido: gradiente y hessiana = 0 en f = 0 | D-017.9 |
-| No exactamente insensible a la presión: `linear_transform` aplica L = C·P_dev directamente sobre σ y, por redondeo, las filas del bloque normal de L suman ~1e-17 en vez de 0; con una hidrostática pura f ≈ 7e-17·p (AA2090) y el gradiente sale O(1) en dirección arbitraria. Irrelevante con cualquier parte desviadora. Corregirlo (aplicar L sobre diferencias como CPB06, o forzar filas de suma 0 en `init`) cambiaría bits en dp | Yld2004 | Documentado (decisión del usuario 2026-11-01: sólo documentar) | D-017.9 |
+| No exactamente insensible a la presión: `linear_transform` aplica L = C·P_dev directamente sobre σ y, por redondeo, las filas del bloque normal de L suman ~1e-17 en vez de 0; con una hidrostática pura f ≈ 7e-17·p (AA2090) y el gradiente sale O(1) en dirección arbitraria. Irrelevante con cualquier parte desviadora. Con un desviador chico sobre una presión grande el error de f y del gradiente crecía como ε p/τ | Yld2004, Yld2004p | Corregido (2026-12-01): L sobre las diferencias de las tensiones normales | D-017.9 |
 | Sin `init` (K = 0) las derivadas numéricas dan NaN/Inf | Drucker-Prager | Documentado | D-017.9 |
 | En el ápice la derivada analítica (subgradiente) y la numérica difieren | Drucker-Prager | Documentado (no diferenciable) | D-017.9 |
 | Hessiana con k = ±1 y un autovalor nulo a ~45% de la numérica (valor elegido en `curvature`) | CPB06 | Documentado | D-017.9 |

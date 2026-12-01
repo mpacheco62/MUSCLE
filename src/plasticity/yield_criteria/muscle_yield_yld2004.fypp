@@ -599,10 +599,16 @@ contains
             !! Stress.
         type(ten_3D2Osym_${k}$) :: res
             !! S.
+        real(${k}$) :: dxx, dyy
 
-        res%vals(1) = L(1,1)*stress%vals(1) + L(1,2)*stress%vals(2) + L(1,3)*stress%vals(3)
-        res%vals(2) = L(2,1)*stress%vals(1) + L(2,2)*stress%vals(2) + L(2,3)*stress%vals(3)
-        res%vals(3) = L(3,1)*stress%vals(1) + L(3,2)*stress%vals(2) + L(3,3)*stress%vals(3)
+        ! The rows of L sum to zero, so L acts on the differences of the normal stresses (as yield_lin_apply): the
+        ! pressure cancels before the products, not by the rounding of the block after them (~eps p, amplified by
+        ! p/tau in the derivatives of a small deviator on a large pressure; D-017.9)
+        dxx = stress%vals(1) - stress%vals(3)
+        dyy = stress%vals(2) - stress%vals(3)
+        res%vals(1) = L(1,1)*dxx + L(1,2)*dyy
+        res%vals(2) = L(2,1)*dxx + L(2,2)*dyy
+        res%vals(3) = L(3,1)*dxx + L(3,2)*dyy
         res%vals(4) = c_shear(1)*stress%vals(4)
         res%vals(5) = c_shear(2)*stress%vals(5)
         res%vals(6) = c_shear(3)*stress%vals(6)

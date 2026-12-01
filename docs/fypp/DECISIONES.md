@@ -532,7 +532,12 @@ solvers de return mapping se reescriben en la Fase 7 (materiales declarados, D-0
    de esos registros actualizado). El resto de anomalías del golden de yield **sólo se documenta**
    (como D-017.7): umbral absoluto 1e-10 de `eigenvals` que descarta cortantes chicos sobre una
    hidrostática (CPB06, CPB06ex2, Yld2004); Yld2004 no exactamente insensible a la presión
-   (`linear_transform` sobre σ, f ≈ 7e-17·p con AA2090); Drucker-Prager sin `init` (K = 0) da NaN/Inf
+   (`linear_transform` sobre σ, f ≈ 7e-17·p con AA2090; **corregido el 2026-12-01**, decisión del usuario del
+   2026-11-28 en la rama de prueba `perf/tensors-compilers`, punto 22.4(b): L actúa sobre las diferencias
+   σ11 − σ33 y σ22 − σ33, como `yield_lin_apply` de CPB06ex2, y Yld2004 y Yld2004p son exactamente insensibles a
+   la presión: f(p I + τ X) = f(τ X) bit a bit, el error de f y del gradiente de un desviador chico sobre una
+   presión grande ya no crece como ε p/τ; ifx `fast=2` sin IPO quedó 11–18 % más lento en Yld2004p sp, aceptado);
+   Drucker-Prager sin `init` (K = 0) da NaN/Inf
    en las derivadas numéricas; en el ápice de Drucker-Prager la derivada analítica (subgradiente) y
    la numérica difieren; la hessiana de CPB06 con k = ±1 y un autovalor nulo es la elegida en
    `curvature`.
