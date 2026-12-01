@@ -227,8 +227,9 @@ contains
         ca = merge(x1, merge(x2, x3, s2), s1)
         na = merge(n1, merge(n2, n3, s2), s1)
         if (.not. (na > 0.0_${k}$)) then
-            ! Only reached with a NaN entry (for a nonzero finite deviator the most separated eigenvalue is
-            ! simple): NaN eigenvalues through l
+            ! Safeguard, unreachable with IEEE arithmetic: a NaN entry returns before (D-058), an Inf one gives a
+            ! NaN x, and for a nonzero finite deviator the most separated eigenvalue is simple: NaN eigenvalues
+            ! through l
             lam = m + fp_scale(l, e)
             return
         end if

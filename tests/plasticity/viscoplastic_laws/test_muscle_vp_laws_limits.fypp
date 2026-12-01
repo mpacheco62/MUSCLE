@@ -484,7 +484,7 @@ contains
                               real(dep + depd/real(DT, dp), ${k}$), TOL)
         end do
         #:if k == 'dp'
-        call rk_check_fd(passed, 'dp RK at the floor of newton_dstress_dep', r, ep, r%epmin)
+        call rk_check_fd(passed, 'dp RK partial derivatives at epd = epmin (floor of newton_dstress_dep)', r, ep, r%epmin)
         #:endif
         highs = [nearest(r%epmin, 1.0_${k}$), 1.0_${k}$, 1000.0_${k}$]
         do j = 1, size(highs)
@@ -734,13 +734,11 @@ contains
         character(len=*), intent(in) :: label
         type(vp_nnl_dp), intent(in) :: b
         real(dp), intent(in) :: ep, epd
-        real(dp) :: h
-        h = 1.0e-6_dp*ep
-        call check_approx(passed, label // ': dflow_dep vs FD', vp_dflow_dep(b, ep, epd), &
-                          (vp_flow_stress(b, ep + h, epd) - vp_flow_stress(b, ep - h, epd))/(2.0_dp*h), ${TOL_NNL_FD}$_dp)
-        h = 1.0e-6_dp*epd
-        call check_approx(passed, label // ': dflow_depd vs FD', vp_dflow_depd(b, ep, epd), &
-                          (vp_flow_stress(b, ep, epd + h) - vp_flow_stress(b, ep, epd - h))/(2.0_dp*h), ${TOL_NNL_FD}$_dp)
+        real(dp) :: dfd
+        @:FD_DERIV(dfd, vp_flow_stress(b, {x}, epd), ep, dp, step=1.0e-6_dp*ep)
+        call check_approx(passed, label // ': dflow_dep vs FD', vp_dflow_dep(b, ep, epd), dfd, ${TOL_NNL_FD}$_dp)
+        @:FD_DERIV(dfd, vp_flow_stress(b, ep, {x}), epd, dp, step=1.0e-6_dp*epd)
+        call check_approx(passed, label // ': dflow_depd vs FD', vp_dflow_depd(b, ep, epd), dfd, ${TOL_NNL_FD}$_dp)
     end subroutine nnl_check_fd
 
     subroutine rk_check_fd(passed, label, r, ep, epd)
@@ -751,13 +749,11 @@ contains
         character(len=*), intent(in) :: label
         type(vp_rk_dp), intent(in) :: r
         real(dp), intent(in) :: ep, epd
-        real(dp) :: h
-        h = 1.0e-6_dp*ep
-        call check_approx(passed, label // ': dflow_dep vs FD', vp_dflow_dep(r, ep, epd), &
-                          (vp_flow_stress(r, ep + h, epd) - vp_flow_stress(r, ep - h, epd))/(2.0_dp*h), ${TOL_RK_FD}$_dp)
-        h = 1.0e-6_dp*epd
-        call check_approx(passed, label // ': dflow_depd vs FD', vp_dflow_depd(r, ep, epd), &
-                          (vp_flow_stress(r, ep, epd + h) - vp_flow_stress(r, ep, epd - h))/(2.0_dp*h), ${TOL_RK_FD}$_dp)
+        real(dp) :: dfd
+        @:FD_DERIV(dfd, vp_flow_stress(r, {x}, epd), ep, dp, step=1.0e-6_dp*ep)
+        call check_approx(passed, label // ': dflow_dep vs FD', vp_dflow_dep(r, ep, epd), dfd, ${TOL_RK_FD}$_dp)
+        @:FD_DERIV(dfd, vp_flow_stress(r, ep, {x}), epd, dp, step=1.0e-6_dp*epd)
+        call check_approx(passed, label // ': dflow_depd vs FD', vp_dflow_depd(r, ep, epd), dfd, ${TOL_RK_FD}$_dp)
     end subroutine rk_check_fd
     #:endif
 

@@ -1,7 +1,8 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
 ! Copyright (C) 2025 Matias Pacheco-Alarcon <matias.pacheco.a@gmail.com>
 #:include "muscle_common.fypp"
-#! The inverses M33INV, M44INV (adjugate or LU), M66INV, M99INV (LU with loops), LU8SOLVE and NORM_INF called from a
+#! The inverses M33INV, M44INV (adjugate or LU), M66INV (unrolled LU), M99INV and LU8SOLVE (LU with loops) and NORM_INF
+#! called from a
 #! `pure`, `@:DEVICE()` point procedure inside an `!$omp target teams distribute parallel do` region, against the same
 #! procedure on the CPU (testing.md, GPU): regular points, a singular one, one with a NaN entry (every inverse fails,
 #! NORM_INF is NaN) and one whose 3x3 and 4x4 determinants overflow (solved by LU). One test per kind (fypp define

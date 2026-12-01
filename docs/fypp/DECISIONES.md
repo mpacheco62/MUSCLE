@@ -502,7 +502,7 @@ solvers de return mapping se reescriben en la Fase 7 (materiales declarados, D-0
        como hoy.
 7. (Golden viscoplásticas, decisión del usuario 2026-10-31) Los bugs encontrados en las leyes
    viscoplásticas **sólo se documentan** (FORD del modelo y esta lista) y se migran con los mismos
-   bits en dp; no se corrigen en la Fase 6: RK `dstress_dep` omite ∂σ/∂ep; RK y JCfull dan
+   bits en dp; no se corrigen en la Fase 6 (los de NNL y RK, **corregidos por D-061**): RK `dstress_dep` omite ∂σ/∂ep; RK y JCfull dan
    `flow_stress = 0` con epd ≤ 0; MRK y RK dan Inf en epd = epdmax y NaN por encima; MRK salta en
    epd = 0⁺ y su `dstress_dep` es 0 con epd ≤ 1e-12 y finita donde σ es NaN/Inf; con
    F = 1 − χ1·L ≤ 0 la flujo de MRK es plana (σ_u) pero sus derivadas usan F = 1e-10 y, con χ2 > 1,
@@ -518,9 +518,9 @@ solvers de return mapping se reescriben en la Fase 7 (materiales declarados, D-0
    g(σ_eq, ep); módulo `muscle_vp_overstress_laws`; Perzyna y Chaboche). API de kernel de `vp`:
    parciales `vp_dflow_dep` (∂σ/∂ep) y `vp_dflow_depd` (∂σ/∂epd) **y** la total histórica
    `vp_dstress_dep(…, dt)`, generada por defecto como parcial_ep + parcial_epd/dt (RK escribe la
-   suya: su `dt` va dentro de cada término y sacarlo cambiaría bits). Las leyes compuestas reciben
+   suya: su `dt` va dentro de cada término y sacarlo cambiaría bits; D-061 la reescribe con las derivadas recortadas). Las leyes compuestas reciben
    `sy`/`dsy_dep` (D-017.6b); `MODEL_FD` no admite diferencias en ep con σ_y congelado. RK: las
-   parciales son coherentes con su bug documentado (`vp_dflow_dep_rk = 0`). JCfull: ∂σ/∂ep analítica
+   parciales son coherentes con su bug documentado (`vp_dflow_dep_rk = 0`; corregido por D-061). JCfull: ∂σ/∂ep analítica
    nueva en la API de kernel (con test contra diferencias finitas) y su adaptador OO sigue heredando
    el numérico de la base (golden sin cambios). Las familias `vp`/`os` mantienen el paso FD actual
    (mismos bits que el numérico de las bases).

@@ -13,9 +13,12 @@ module muscle_math_inverses
     !!   \( \kappa_\infty \) exceeds `ADJ_KAPPA_MAX` (the adjugate loses accuracy much faster than
     !!   LU as the matrix becomes ill-conditioned).
     !! - 5x5, 6x6 and 9x9 (`M55INV`, `M66INV`, `M99INV`): LU with partial pivoting in plain
-    !!   Fortran; the optional `KAPPA` is \( \kappa_\infty \) computed afterwards with `COND_INF`.
-    !! - `NORM_INF`: \( \|A\|_\infty \) (maximum absolute row sum) with explicit loops, the norm of
-    !!   `COND_INF` and of the adjugate switch.
+    !!   Fortran; the optional `KAPPA` is \( \kappa_\infty = \|A\|_\infty \|A^{-1}\|_\infty \) with
+    !!   `NORM_INF_FINITE` (\( \|A\|_\infty \) taken before the factorization).
+    !! - `NORM_INF`: \( \|A\|_\infty \) (maximum absolute row sum) with explicit loops, NaN for a NaN entry
+    !!   (bit test, D-058); the norm of `COND_INF`.
+    !! - `NORM_INF_FINITE`: the same loop without the NaN test, for the condition numbers of the inverses
+    !!   (the adjugate switch included) and of `lu_solve`.
     !!
     !! A singular matrix or one with a NaN/Inf entry (D-034) gives `OK_FLAG = .false.`, a zero inverse and
     !! `KAPPA = huge`. Singular (D-059): an LU pivot with |pivot| <= N eps s, s the largest |entry| of the row
@@ -151,9 +154,10 @@ module muscle_math_inverses
     end function NORM_INF_${k}$
 
     pure function NORM_INF_FINITE_${k}$(A) result(nrm)
-        !! `NORM_INF` for a matrix already known to have no NaN entry (the condition numbers of the inverses and of
-        !! `lu_solve`, computed only for an accepted result): the same loop without the bit test of a NaN, which costs
-        !! nvfortran ~3.5 ns a call (`transfer` through memory). Its NaN result needs IEEE comparisons.
+        !! `NORM_INF` without the bit test of a NaN, which costs nvfortran ~3.5 ns a call (`transfer` through memory):
+        !! the condition numbers of the LU inverses and of `lu_solve` (an accepted result, without NaN), and the
+        !! adjugate switch of `M33INV`/`M44INV`, which decides with it: there a NaN in A or AINV gives a NaN or 0
+        !! norm product, rejected by `kappa >= 0.5`. Its NaN result needs IEEE comparisons.
         implicit none
         @:DEVICE()
         real(${k}$), intent(in) :: A(:,:)
@@ -214,7 +218,7 @@ module muscle_math_inverses
             AINV(3,1) = c31*r; AINV(3,2) = c32*r; AINV(3,3) = c33*r
             kap = NORM_INF_FINITE_${k}$(A) * NORM_INF_FINITE_${k}$(AINV)
             ! kappa >= 1 for any inverse: 0 when det overflowed to Inf (AINV = 0) and fast floating-point options
-            ! dropped |det| <= huge (gfortran -Ofast); .false. also for NaN
+            ! dropped |det| <= huge (gfortran -Ofast); .false. also for a NaN in A or AINV (NaN or 0 product)
             if (kap >= 0.5_${k}$ .and. kap <= ADJ_KAPPA_MAX_${k}$) then
                 OK_FLAG = .true.
                 if (present(KAPPA)) KAPPA = kap
@@ -284,7 +288,7 @@ module muscle_math_inverses
             AINV(4,4) = ( A(3,1)*s3 - A(3,2)*s1 + A(3,3)*s0) * r
             kap = NORM_INF_FINITE_${k}$(A) * NORM_INF_FINITE_${k}$(AINV)
             ! kappa >= 1 for any inverse: 0 when det overflowed to Inf (AINV = 0) and fast floating-point options
-            ! dropped |det| <= huge (gfortran -Ofast); .false. also for NaN
+            ! dropped |det| <= huge (gfortran -Ofast); .false. also for a NaN in A or AINV (NaN or 0 product)
             if (kap >= 0.5_${k}$ .and. kap <= ADJ_KAPPA_MAX_${k}$) then
                 OK_FLAG = .true.
                 if (present(KAPPA)) KAPPA = kap
