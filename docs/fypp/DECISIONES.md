@@ -2519,3 +2519,10 @@ potencias en vez de 4 (ep^(n−1) = ep^n/ep, x^(1/m−1) = x^(1/m)/x, bases > 0 
 Cambia el redondeo (~1 ulp): contra precisión cuádruple (ep 1e-6..1, epd 1e-12..10) sp 5.46 → 5.61 ulp, dp 19.10 → 19.18.
 GPU Intel: `dstress_dep` −59 % de instrucciones, mismo SIMD, sin spill. Sin test propio: la rama nueva sólo cambia un
 resultado bajo el rango subnormal, invisible en la tensión y sus derivadas; lo cubren los tests de la familia.
+**Enmienda (decisiones del usuario 2026-12-02, revisión de la entrega 2):** f y df del factor de tasa salen de una
+sola rutina privada (`vp_va_rate_terms`) que usan `flow_stress`, `dflow_dep`, `dflow_depd` y `dstress_dep`: una sola
+potencia, df = (B1/m) x^(1/m)/x, también en `dflow_depd` (antes su propia potencia x^(1/m−1)); ~1 ulp, y donde
+x^(1/m) es subnormal el cociente conserva menos bits (contribución despreciable a la tensión). Test de la potencia a
+través de su desborde a cero sin hacerla pública (`vp_limits`: σ = 1 + B1 ε̇^(1/m) con B1 = 2^120 sp, 2^1000 dp, m =
+0.0377): detecta un umbral corrido hacia resultados mayores o la rama del cero quitada; un umbral más conservador sólo
+cambia la velocidad, y uno corrido a menos de ~2^-146 en sp cae bajo lo que la tensión puede mostrar.
