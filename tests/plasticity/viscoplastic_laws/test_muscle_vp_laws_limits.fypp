@@ -14,7 +14,11 @@
 #!   sigma_y C/epmin (times the thermal factor) instead of 0 (closed form, and a one-sided FD of the flow
 #!   stress in dp), elsewhere dstress_dep (and its closed form);
 #! - Perzyna: overstress psi = 0 exactly with n = 1 (g_psi = 0 for psi <= 0);
-#! - VA: m = 0 (f = 1 - B2, no rate term) and m = 1;
+#! - VA: m = 0 (f = 1 - B2, no rate term) and m = 1; the rate power through its underflow (D-063): with B = 1,
+#!   n = 0, B2 = 0 and B1 = 2^120 (sp) or 2^1000 (dp), sigma = 1 + B1 epd^(1/m) shows epd^(1/m) from 1 down to below
+#!   the smallest subnormal, so a power wrongly taken as 0 (or not) changes sigma; epd = 2^(-i/16), m = 0.0377 (the
+#!   exponent 1/m ~ 26.5 is not a power of 2, so its products with the binary exponent of epd fall on every side of
+#!   the threshold);
 #! - Rusinek-Klepaczko: every clamp of the flow stress (n = 0, sigma* = 0, epd <= 0), where the derivatives are
 #!   those of the clamped function, and newton_dstress_dep (the rate floored at epmin);
 #! - MRK: the derivatives with L = log10(epdmax/epd) between 0 and 1 and at its floor 1e-10;
@@ -47,7 +51,8 @@ program test_vp_limits
     call record(test_jcfull_${k}$(), ${10*i + 1}$, 'full Johnson-Cook thermal factor and rate floor ${k}$', code)
     call record(test_jc_${k}$(), ${10*i + 2}$, 'Johnson-Cook rate floor ${k}$', code)
     call record(test_perzyna_${k}$(), ${10*i + 3}$, 'Perzyna at psi = 0 ${k}$', code)
-    call record(test_va_${k}$(), ${10*i + 4}$, 'VA with m = 0 and m = 1 ${k}$', code)
+    call record(test_va_${k}$(), ${10*i + 4}$, 'VA with m = 0 and m = 1, and its rate power through the underflow ${k}$', &
+                code)
     call record(test_rk_${k}$(), ${10*i + 5}$, 'Rusinek-Klepaczko clamps, their derivatives and newton_dstress_dep ${k}$', code)
     call record(test_mrk_${k}$(), ${10*i + 6}$, 'MRK floor of L in the derivatives ${k}$', code)
     call record(test_nnl_${k}$(), ${10*i + 7}$, 'NNL clamps of the flow stress and their derivatives ${k}$', code)
@@ -350,7 +355,7 @@ contains
         type(vp_va_${k}$) :: v
         real(${k}$) :: ep, epd, dt
         real(dp) :: b, n, b1, b2, su, x, e, f, df
-        integer :: im
+        integer :: im, i
 
         passed = .true.
         v%B = 374.5_${k}$
@@ -381,6 +386,21 @@ contains
                               real(b*x**n*df, ${k}$), TOL)
             call check_approx(passed, '${k}$ VA dstress_dep, m = ' // achar(48 + im), vp_dstress_dep(v, ep, epd, dt), &
                               real(b*n*x**(n - 1.0_dp)*f + b*x**n*df/real(dt, dp), ${k}$), TOL)
+        end do
+        ! The rate power through its underflow: sigma = 1 + B1 epd^e, e = 1/m in kind k (as the law), against the
+        ! power computed here in dp; epd from 1 to 2^(-39.75), above the rate floor 1e-12, epd^e from 1 to ~2^(-1054)
+        v%B = 1.0_${k}$
+        v%n = 0.0_${k}$
+        v%B1 = 2.0_${k}$**${120 if k == 'sp' else 1000}$
+        v%B2 = 0.0_${k}$
+        v%sig_u = 0.0_${k}$
+        v%m = 0.0377_${k}$
+        e = real(1.0_${k}$/v%m, dp)
+        do i = 0, 636
+            epd = 2.0_${k}$**(-real(i, ${k}$)/16.0_${k}$)
+            call check_approx(passed, '${k}$ VA flow_stress, epd^(1/m) through the underflow', &
+                              vp_flow_stress(v, ep, epd), &
+                              real(1.0_dp + real(v%B1, dp)*real(epd, dp)**e, ${k}$), TOL)
         end do
     end function test_va_${k}$
 
