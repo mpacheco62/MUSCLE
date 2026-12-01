@@ -644,12 +644,18 @@ contains
         type(ten_3D4O3sym_${k}$) :: res
             !! Hessian.
         type(ten_3D2Osym_${k}$) :: a1, a2, a3, b1, b2, b3
+        real(${k}$) :: e(3)
 
         ! Cross term: Lp^T M Lpp + (Lp^T M Lpp)^T = sum_i 2 sym(A_i (x) B_i), with
         ! A_i = Lp^T : Ep_i and B_i = Lpp^T : sum_j d2f/dlp_i dlpp_j Epp_j
-        a1 = yield_lin_pull_back(prm%Lp, prm%cp_shear, spectral_gradient(Vp, [1.0_${k}$, 0.0_${k}$, 0.0_${k}$]))
-        a2 = yield_lin_pull_back(prm%Lp, prm%cp_shear, spectral_gradient(Vp, [0.0_${k}$, 1.0_${k}$, 0.0_${k}$]))
-        a3 = yield_lin_pull_back(prm%Lp, prm%cp_shear, spectral_gradient(Vp, [0.0_${k}$, 0.0_${k}$, 1.0_${k}$]))
+        ! The unit vectors through a local: nvfortran 26.9 has no device symbol for a constant array constructor
+        ! passed as an argument ("No device symbol for address reference", PROBLEMAS)
+        e = [1.0_${k}$, 0.0_${k}$, 0.0_${k}$]
+        a1 = yield_lin_pull_back(prm%Lp, prm%cp_shear, spectral_gradient(Vp, e))
+        e = [0.0_${k}$, 1.0_${k}$, 0.0_${k}$]
+        a2 = yield_lin_pull_back(prm%Lp, prm%cp_shear, spectral_gradient(Vp, e))
+        e = [0.0_${k}$, 0.0_${k}$, 1.0_${k}$]
+        a3 = yield_lin_pull_back(prm%Lp, prm%cp_shear, spectral_gradient(Vp, e))
         b1 = yield_lin_pull_back(prm%Lpp, prm%cpp_shear, spectral_gradient(Vpp, [d2fx(1,1), d2fx(1,2), d2fx(1,3)]))
         b2 = yield_lin_pull_back(prm%Lpp, prm%cpp_shear, spectral_gradient(Vpp, [d2fx(2,1), d2fx(2,2), d2fx(2,3)]))
         b3 = yield_lin_pull_back(prm%Lpp, prm%cpp_shear, spectral_gradient(Vpp, [d2fx(3,1), d2fx(3,2), d2fx(3,3)]))

@@ -41,8 +41,9 @@ module test_mat_init_cases
     !!   `muscle_meta.py props <name>`, tests/tools/test_muscle_material_props.py) gives the public
     !!   components of the models (bit for bit) and the solver settings `tol` and `iter_nw`; the order of
     !!   one material per kind of input is written out (`CONTRACT`, the user contract);
-    !! - the material behaves bit for bit as the one built by hand with the same inputs (the initializers of
-    !!   the models called with keywords, the components set by name): point API on a plastic step;
+    !! - the material behaves as the one built by hand with the same inputs (the initializers of the models
+    !!   called with keywords, the components set by name): point API on a plastic step, up to `FEW_EPS`
+    !!   epsilon (`close_<k>`), status and iterations exact;
     !! - fewer than `MAT_<NAME>_NPROPS` values give `STATUS_INVALID_PARAMETER`, extra values are ignored;
     !!   an invalid input of an initializer with validation (Maxwell: tau <= 0; Yld2004p: a = 3) gives its status, and so does
     !!   a value outside the domain checked by `mat_init_<name>` (`tol`, `iter_nw` <= 0, Young modulus,
@@ -73,6 +74,11 @@ module test_mat_init_cases
     logical, public :: passed = .true.
         !! Accumulated result of every check.
 
+    integer, parameter :: FEW_EPS = 32
+        !! Epsilons of the kind allowed between two paths of the same computation (`close_<k>`): the stress of a
+        !! return mapping amplifies the rounding of the plastic strain by about E |eps_p| / |sigma| [measured 18
+        !! with ifx -ipo, kin_ul_pz_vm_bilinear sp; a wrong input differs by 1e-3 or more].
+
 contains
 
     subroutine run_all()
@@ -85,12 +91,19 @@ contains
     end subroutine run_all
     #:for k in REAL_KINDS
 
-    elemental logical function same_${k}$(a, b)
-        !! Same value, or both NaN (the sign and payload of a NaN depend on the order of the operands).
-        real(${k}$), intent(in) :: a, b
+    pure logical function close_${k}$(a, b)
+        !! `a` equal to `b` up to `FEW_EPS` epsilon of the scale max|b| (or both NaN, whose sign and payload depend on
+        !! the order of the operands): the same computation by two paths. One compiled kernel gives the same bits, but
+        !! a compiler may specialize the kernel per call with a fast floating point model (ifx -ipo with its default
+        !! model) and round a few epsilon apart; a wrong input (a parameter, a point, the layout of the tangent)
+        !! changes the result by orders of magnitude. One scale for all of `a` (the history of one point, with
+        !! its mixed components, keeps the scale of the vector).
+        real(${k}$), intent(in) :: a(:), b(:)
+        real(${k}$) :: s
 
-        same_${k}$ = a == b .or. (a /= a .and. b /= b)
-    end function same_${k}$
+        s = maxval(abs(b), mask = b == b)
+        close_${k}$ = all(a == b .or. (a /= a .and. b /= b) .or. abs(a - b) <= FEW_EPS*epsilon(1.0_${k}$)*s)
+    end function close_${k}$
     #:for MAT in MATS
     #:set PROPS = muscle_meta.material_props(MAT)
     #:set NP = muscle_meta.material_nprops(MAT.name)
@@ -181,8 +194,8 @@ contains
         #:endif
         call muscle_point_${MAT.name}$(ref, strain, 0.01_${k}$, ${CO}$hn, hr, sr, str, itr)
         #:endif
-        call check_true(passed, '${L}$: same behaviour as the material built by hand', all(same_${k}$(hp, hr)) &
-            .and. all(same_${k}$(sp_, sr)) .and. stp == str .and. itp == itr .and. any(sr /= 0.0_${k}$))
+        call check_true(passed, '${L}$: same behaviour as the material built by hand', close_${k}$(hp, hr) &
+            .and. close_${k}$(sp_, sr) .and. stp == str .and. itp == itr .and. any(sr /= 0.0_${k}$))
 
         #:if MAT.name == 'tm_jcfull_vm_vocemod'
         ! Contract written out: the temperature of Johnson-Cook is parameter 8

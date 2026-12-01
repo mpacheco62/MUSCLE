@@ -101,6 +101,7 @@ Tested toolchain (Linux; on Windows, every test passes with GNU Fortran 16.2 of 
 |------|---------|-------|
 | GNU Fortran | 15.2 | CPU build and every test (`sp;dp`, Debug); NVPTX and AMDGCN offload builds compile and link (not run on NVIDIA/AMD hardware) |
 | Intel `ifx` (oneAPI) | 2026.2 | SPIR64 offload build; target tests run on an Intel UHD 770 GPU (some cases excluded by IGC bugs, `tools/gpu_skip_tests.sh`) |
+| NVIDIA `nvfortran` (HPC SDK) | 26.9 | CPU build (every test but the 3 that need `real128`) and NVPTX offload build; target tests run on an RTX 5060 (D-057) |
 | CMake | 4.2 (3.20+ required) | |
 | Ninja | 1.13 | |
 | FYPP | 3.1 and 3.3 | |
@@ -346,7 +347,7 @@ Options:
 | `-DMUSCLE_REAL_KINDS=sp` | Generate only single precision, for GPUs without FP64 (no historical names such as `ten_3D2Osym`: use `ten_3D2Osym_sp`; only the GPU tests and the tests that do not need dp are built; with benchmarks, those written for every kind). |
 | `-DMUSCLE_BUILD_BENCHMARKS=ON` | Build the benchmarks (`benchmarks/`, target `build_all_benchmarks`). |
 | `-DMUSCLE_GPU=OFF\|NVPTX\|AMDGCN\|SPIR64` | OpenMP offload target of the kernels (default `OFF`, see below). |
-| `-DMUSCLE_GPU_ARCH=<arch>` | Device architecture (NVPTX: e.g. `sm_80`; AMDGCN: default `gfx90a`; not used with SPIR64). |
+| `-DMUSCLE_GPU_ARCH=<arch>` | Device architecture (NVPTX: e.g. `sm_80` with gfortran, `cc120` with nvfortran; AMDGCN: default `gfx90a`; not used with SPIR64). |
 | `-DMUSCLE_UDTIO=AUTO\|ON\|OFF` | Formatted output of the tensors (default `AUTO`, see Requirements). |
 
 ### GPU build (OpenMP offload)
@@ -354,12 +355,16 @@ Options:
 | `MUSCLE_GPU` | Compiler | What you need installed |
 |--------------|----------|-------------------------|
 | `NVPTX` | GNU Fortran | GCC built with the nvptx offload backend (e.g. the distribution package `gcc-<version>-offload-nvptx`) |
+| `NVPTX` | NVIDIA `nvfortran` | The NVIDIA HPC SDK (verified with 26.9 on an RTX 5060, `-DMUSCLE_GPU_ARCH=cc120`; default `ccnative`) |
 | `AMDGCN` | GNU Fortran | GCC built with the amdgcn offload backend (`gcc-<version>-offload-amdgcn`) |
 | `SPIR64` | Intel `ifx` | oneAPI with its environment loaded (`source /opt/intel/oneapi/setvars.sh`; Windows: `setvars.bat`) and the Intel GPU driver (Level Zero) |
 
 ```bash
 # NVIDIA (gfortran with nvptx offload)
 cmake -S . -B build-nvptx -G Ninja -DCMAKE_BUILD_TYPE=Release -DMUSCLE_GPU=NVPTX
+# NVIDIA (nvfortran of the NVIDIA HPC SDK)
+cmake -S . -B build-nvhpc -G Ninja -DCMAKE_BUILD_TYPE=Release -DMUSCLE_GPU=NVPTX -DMUSCLE_GPU_ARCH=cc120 \
+      -DCMAKE_Fortran_COMPILER=nvfortran -DCMAKE_C_COMPILER=nvc -DBLA_VENDOR=NVHPC
 # Intel GPU (ifx)
 source /opt/intel/oneapi/setvars.sh
 cmake -S . -B build-spir64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DMUSCLE_GPU=SPIR64 \

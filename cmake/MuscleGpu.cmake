@@ -4,8 +4,9 @@
 # GPU build of MUSCLE (OpenMP offload, D-005, D-019).
 #
 #   MUSCLE_GPU       OFF (default), NVPTX, AMDGCN or SPIR64
-#   MUSCLE_GPU_ARCH  device architecture; empty: the default of the target (NVPTX: the compiler
-#                    default, portable PTX compiled at load time; AMDGCN: gfx90a; SPIR64: JIT)
+#   MUSCLE_GPU_ARCH  device architecture; empty: the default of the target (NVPTX with gfortran: the compiler
+#                    default, portable PTX compiled at load time; with nvfortran: ccnative; AMDGCN: gfx90a;
+#                    SPIR64: JIT)
 #
 # With a target other than OFF:
 # - the fypp define MUSCLE_GPU is appended to MUSCLE_FYPP_DEFINES: @:DEVICE() expands to
@@ -17,6 +18,7 @@
 #
 #   target  compiler          flags
 #   NVPTX   gfortran (GNU)    -fopenmp -foffload=nvptx-none [-foffload-options=nvptx-none=-march=<arch>]
+#   NVPTX   nvfortran (NVHPC) -mp=gpu -gpu=<arch> (default ccnative; the fypp define MUSCLE_GPU_NVHPC too)
 #   AMDGCN  gfortran (GNU)    -fopenmp -foffload=amdgcn-amdhsa -foffload-options=amdgcn-amdhsa=-march=<arch>
 #   SPIR64  ifx (IntelLLVM)   -fiopenmp -fopenmp-targets=spir64 (Windows: /Qiopenmp /Qopenmp-targets:spir64)
 #   (gfortran links libgomp with --no-as-needed too, see below)
@@ -29,7 +31,7 @@ include_guard(GLOBAL)
 set(MUSCLE_GPU "OFF" CACHE STRING "OpenMP offload target of the kernels: OFF, NVPTX, AMDGCN or SPIR64")
 set_property(CACHE MUSCLE_GPU PROPERTY STRINGS OFF NVPTX AMDGCN SPIR64)
 set(MUSCLE_GPU_ARCH "" CACHE STRING
-    "Device architecture for MUSCLE_GPU (e.g. sm_80, gfx90a); empty: the default of the target")
+    "Device architecture for MUSCLE_GPU (e.g. sm_80 or cc120 with nvfortran, gfx90a); empty: the default of the target")
 string(TOUPPER "${MUSCLE_GPU}" _muscle_gpu)
 
 set(MUSCLE_GPU_COMPILE_OPTIONS)
@@ -43,10 +45,18 @@ if(_muscle_gpu STREQUAL "OFF" OR _muscle_gpu STREQUAL "")
 endif()
 
 set(_muscle_gpu_arch "${MUSCLE_GPU_ARCH}")
-if(_muscle_gpu STREQUAL "NVPTX" OR _muscle_gpu STREQUAL "AMDGCN")
+if(_muscle_gpu STREQUAL "NVPTX" AND CMAKE_Fortran_COMPILER_ID STREQUAL "NVHPC")
+    if(_muscle_gpu_arch STREQUAL "")
+        set(_muscle_gpu_arch "ccnative")
+    endif()
+    set(MUSCLE_GPU_COMPILE_OPTIONS -mp=gpu -gpu=${_muscle_gpu_arch})
+    set(MUSCLE_GPU_LINK_OPTIONS ${MUSCLE_GPU_COMPILE_OPTIONS})
+    set(_muscle_gpu_hint "check the NVIDIA HPC SDK and the -gpu target")
+elseif(_muscle_gpu STREQUAL "NVPTX" OR _muscle_gpu STREQUAL "AMDGCN")
     if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
-        message(FATAL_ERROR "MUSCLE: MUSCLE_GPU=${MUSCLE_GPU} needs gfortran (GNU); the Fortran compiler is "
-                            "${CMAKE_Fortran_COMPILER_ID} (${CMAKE_Fortran_COMPILER}). Use MUSCLE_GPU=SPIR64 with ifx.")
+        message(FATAL_ERROR "MUSCLE: MUSCLE_GPU=${MUSCLE_GPU} needs gfortran (GNU; NVPTX also nvfortran); the Fortran "
+                            "compiler is ${CMAKE_Fortran_COMPILER_ID} (${CMAKE_Fortran_COMPILER}). Use MUSCLE_GPU=SPIR64 "
+                            "with ifx.")
     endif()
     if(_muscle_gpu STREQUAL "NVPTX")
         set(_muscle_gpu_triple "nvptx-none")
@@ -79,7 +89,8 @@ if(_muscle_gpu STREQUAL "NVPTX" OR _muscle_gpu STREQUAL "AMDGCN")
 elseif(_muscle_gpu STREQUAL "SPIR64")
     if(NOT CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")
         message(FATAL_ERROR "MUSCLE: MUSCLE_GPU=SPIR64 needs ifx (IntelLLVM); the Fortran compiler is "
-                            "${CMAKE_Fortran_COMPILER_ID} (${CMAKE_Fortran_COMPILER}). Use NVPTX or AMDGCN with gfortran.")
+                            "${CMAKE_Fortran_COMPILER_ID} (${CMAKE_Fortran_COMPILER}). Use NVPTX with gfortran or "
+                            "nvfortran, AMDGCN with gfortran.")
     endif()
     if(NOT _muscle_gpu_arch STREQUAL "")
         message(FATAL_ERROR "MUSCLE: MUSCLE_GPU_ARCH is not used with SPIR64 (JIT compilation); leave it empty.")
@@ -132,5 +143,9 @@ if(NOT _muscle_gpu_ok)
 endif()
 
 list(APPEND MUSCLE_FYPP_DEFINES MUSCLE_GPU)
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "NVHPC")
+    # OpenMP 5.0 clauses in the batch loops (include/muscle_common.fypp, BATCH_LOOP)
+    list(APPEND MUSCLE_FYPP_DEFINES MUSCLE_GPU_NVHPC)
+endif()
 set(MUSCLE_GPU_ENABLED ON CACHE INTERNAL "MUSCLE_GPU is a device target (not OFF)")
 message(STATUS "MUSCLE: GPU offload MUSCLE_GPU=${MUSCLE_GPU}: ${MUSCLE_GPU_COMPILE_OPTIONS}")

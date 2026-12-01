@@ -88,8 +88,15 @@ ${dst}$(7:9) = ${src}$(:, 3)
 #! `@:DEVICE()` procedure per point: derived types in `private` break ifx).
 #:def BATCH_LOOP(present, to=None, dev=None)
 #:if defined('MUSCLE_GPU')
+#:if defined('MUSCLE_GPU_NVHPC')
+#! nvfortran (26.9) accepts neither the present modifier nor has_device_addr (OpenMP 5.1): map(alloc: ...) keeps the
+#! mapped arrays where they are (no transfer) and is_device_ptr takes the device addresses
+#:set clauses = ['map(alloc: {})'.format(present)] + (['is_device_ptr({})'.format(dev)] if dev else []) &
+    & + (['map(to: {})'.format(to)] if to else [])
+#:else
 #:set clauses = ['map(present, alloc: {})'.format(present)] + (['has_device_addr({})'.format(dev)] if dev else []) &
     & + (['map(to: {})'.format(to)] if to else [])
+#:endif
 !$omp target teams distribute parallel do ${clauses[0]}$${' &' if len(clauses) > 1 else ''}$
 #:for i, c in enumerate(clauses[1:])
 !$omp& ${c}$${' &' if i < len(clauses) - 2 else ''}$

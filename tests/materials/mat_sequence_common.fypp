@@ -48,6 +48,10 @@
 #:set viscos = sorted({muscle_meta.material(m).visco for m in mats} - {None})
 #:set state_mods = sorted({muscle_meta.material_state(muscle_meta.material(m), 'dp')[0] for m in mats})
     use muscle_kinds, only : sp, dp
+    ! The constants of FD_JAC at program level (it is called with uses=False: nvfortran 26.9 gives an internal compiler
+    ! error on a `use` in its BLOCK here)
+    use muscle_kinds, only : ${', '.join('FD_STEP_CEN_JAC_{0}, FD_STEP_MIN_JAC_{0}'.format(k) for k in REAL_KINDS)}$, &
+        ${', '.join('FD_STEP_ZERO_' + k for k in REAL_KINDS)}$
     use muscle_status, only : STATUS_OK, STATUS_NOT_CONVERGED
     use muscle_tensors, only : ${', '.join(tname('3D2Osym', k) + ', ' + tname('3D4O2sym', k) for k in REAL_KINDS)}$
     #:for mod in state_mods
@@ -248,7 +252,7 @@
         type(${tname('3D4O2sym', k)}$), intent(in) :: tangent
         real(${k}$), intent(in) :: tol
         type(${tname('3D4O2sym', k)}$) :: tn
-        @:FD_JAC(tn, stress_${m}$_${k}$(mat, {x}, dt${coefs_arg(m, 'coefs')}$, state_n), strain, ${k}$, 3D)
+        @:FD_JAC(tn, stress_${m}$_${k}$(mat, {x}, dt${coefs_arg(m, 'coefs')}$, state_n), strain, ${k}$, 3D, uses=False)
         call check_approx(passed, label // ' analytic vs FD tangent (${k}$)', tangent%vals, tn%vals, tol)
     end subroutine fd_check_${m}$_${k}$
     #:endif
@@ -258,7 +262,8 @@
 
 #! Reference record `tangent_num` of a step of material `m` from the state at t_n (inside run_<m>)
 #:def NUM_TANGENT(m)
-@:FD_JAC(tan_num, num_stress_${m}$(mat_dp, {x}, c%dt${coefs_arg(m, 'coefs_dp')}$, sn_dp), strain_dp, dp, 3D, indent=20)
+@:FD_JAC(tan_num, num_stress_${m}$(mat_dp, {x}, c%dt${coefs_arg(m, 'coefs_dp')}$, sn_dp), strain_dp, dp, 3D, indent=20, &
+    & uses=False)
                     call record_tangent(key, 'tangent_num', tan_num%vals)
 #:enddef
 

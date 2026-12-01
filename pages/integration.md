@@ -160,9 +160,16 @@ coefficients of the time step of a viscoelastic material. Two variants:
   Without `MUSCLE_GPU` (CPU build) `muscle_update_<name>_dev` is `muscle_update_<name>` (host memory).
 
 Verified: gfortran 15 NVPTX and AMDGCN compile and link both variants; ifx 2026.2 SPIR64 runs them on an
-Intel GPU (test `materials-mat_batch_dev_<material>_<kind>`: same results as the mapped variant within
-the device tolerance). OpenMP 6.0 deprecates the `alloc` modifier of `map(present, alloc: ...)` in
+Intel GPU and nvfortran 26.9 on an NVIDIA RTX 5060 (test `materials-mat_batch_dev_<material>_<kind>`: same results
+as the mapped variant within the device tolerance). OpenMP 6.0 deprecates the `alloc` modifier of `map(present, alloc: ...)` in
 favour of `storage`; the library keeps `alloc` while the compilers do not accept `storage`.
+
+nvfortran (NVHPC 26.9) accepts neither the `present` modifier nor `has_device_addr`: built with it, the library uses
+`map(alloc: ...)` for the mapped arrays and `is_device_ptr` for the device memory of the `_dev` variant. The call is the
+same, but an array the caller forgot to map is not reported: the loop works on a fresh, uninitialized device copy and
+its results never reach the caller's array. Map every array argument before the call. Compile the code that
+calls the library with `-Munixlogical`, as the library: logicals passed between units must share the representation
+(`.true.` = 1).
 
 ## Abaqus (UMAT)
 

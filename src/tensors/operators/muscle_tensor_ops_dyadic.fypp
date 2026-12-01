@@ -100,8 +100,17 @@ contains
         @:DEVICE()
         type(${e.a}$), intent(in) :: ${x}$
         ${op_res_decl(e)}$ :: res
+#! Component of a (stored once for both orders of its indices) as the name of its local scalar
+        #:set sc = {tuple(sorted(c.idx)): 'a_' + c.name for c in la.comps}
+        ! The components of a as scalars: nvfortran 26.9 (from -O2) rerolls the unrolled products of the array
+        ! components into a loop and gets one factor wrong (3D: components 8 to 11, PROBLEMAS); with scalars there is
+        ! no index pattern to reroll. Same code with gfortran and ifx
+        real(${k}$) :: ${', '.join(sc.values())}$
+        #:for c in la.comps
+        a_${c.name}$ = a%vals(${c.pos[0]}$)
+        #:endfor
         #:for c in comps
-        res%vals(${c.pos[0]}$) = ${la.ref('a%vals', *c.idx[:2])}$*${la.ref('a%vals', *c.idx[2:])}$
+        res%vals(${c.pos[0]}$) = ${sc[tuple(sorted(c.idx[:2]))]}$*${sc[tuple(sorted(c.idx[2:]))]}$
         #:endfor
     end function ${e.name}$
 

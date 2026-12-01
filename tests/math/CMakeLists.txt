@@ -28,16 +28,20 @@ add_muscle_fypp_test(math_eigen_eigenvals test_muscle_math_eigen_eigenvals.fypp 
 # tensors), spectral_hessian of tr(S^4)/4 + det(S) with distinct, double and triple roots, and
 # spectral_hessian against its documented formula for arbitrary phi_a, phi_ab
 add_muscle_fypp_test(math_spectral_cases test_muscle_math_spectral_derivs_cases.fypp WITHOUT_DP)
-# eigenprojections / eigenvals_refined (on spectral_decomposition, D-032) against a quad precision truth
-# (known eigenvalues and rotation): eigenvalues, each projection within eps/gap, sums and orthogonality
-add_muscle_fypp_test(math_eigen_projections test_muscle_math_eigen_projections.fypp WITHOUT_DP)
-# polar_rotation (F = R0 Q diag(s) Q^T, quad truth) and log_divided_difference (quad formula, both sides of the
-# switch to its series), every kind
-add_muscle_fypp_test(math_matrix_functions test_muscle_math_matrix_functions.fypp WITHOUT_DP)
+set(fpe_tests test_math_spectral_kinds test_math_eigen_eigenvals test_math_spectral_cases)
+# Both need real128 (MUSCLE_HAS_REAL128, cmake/MuscleCompiler.cmake):
+# - eigenprojections / eigenvals_refined (on spectral_decomposition, D-032) against a quad precision truth
+#   (known eigenvalues and rotation): eigenvalues, each projection within eps/gap, sums and orthogonality;
+# - polar_rotation (F = R0 Q diag(s) Q^T, quad truth) and log_divided_difference (quad formula, both sides of the
+#   switch to its series), every kind
+if(MUSCLE_HAS_REAL128)
+    add_muscle_fypp_test(math_eigen_projections test_muscle_math_eigen_projections.fypp WITHOUT_DP)
+    add_muscle_fypp_test(math_matrix_functions test_muscle_math_matrix_functions.fypp WITHOUT_DP)
+    list(APPEND fpe_tests test_math_eigen_projections test_math_matrix_functions)
+endif()
 # Abort on a division by zero, overflow or invalid operation in the library: the traps are set by the options of
 # the main program (muscle_fpe_traps, cmake/MuscleCompiler.cmake)
-muscle_fpe_traps(test_math_spectral_kinds test_math_eigen_eigenvals test_math_spectral_cases
-                 test_math_eigen_projections test_math_matrix_functions)
+muscle_fpe_traps(${fpe_tests})
 # Math kernel routines (eigenvals, spectral_decomposition, dEigenvalues_dTensor, FD_GRAD, LU6SOLVE)
 # called from a pure point procedure inside an OpenMP target region, sp and dp, bit for bit
 # against the CPU call

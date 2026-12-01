@@ -93,8 +93,9 @@ program test_mat_kernels_target
     !! The plastic strain blocks (strain_p, ep) relative to max(|strain_p|, |strain|) of the point: they
     !! come from strain_p = strain - C^-1:stress, whose rounding scales with the total strain (barely
     !! plastic points: |strain_p| << |strain|).
-    !! Statuses and iterations exact; the points that do not converge on the CPU are left out of the
-    !! comparison of the values.
+    !! Statuses exact; iterations exact on the host and within one on a device (an iterate on the stopping
+    !! tolerance takes one iteration more or less with another rounding: FMA, order of the sums; tm_rk_vm sp);
+    !! the points that do not converge on the CPU are left out of the comparison of the values.
     use omp_lib, only : omp_is_initial_device
     $:MAT_TEST_USES(MATS)
     use muscle_test_utils, only : check_target, check_target_ran
@@ -105,6 +106,8 @@ program test_mat_kernels_target
     $:MAT_TEST_DECLS()
     integer, parameter :: NPTS = 24
         !! Points of the strain ramp.
+    integer, parameter :: MAX_ITER_DIFF = 1
+        !! Newton iterations a point may differ by between a device and the CPU.
 
     passed = .true.
     #:for k in REAL_KINDS
@@ -180,8 +183,9 @@ $:MAT_CASE_PROCS(MATS, fd_check=False)
 
         call check_target_ran(passed, '${m}$ (${k}$)', host)
         call check_true(passed, '${m}$ (${k}$): converged plastic points', any(it_c > 0 .and. st_c == STATUS_OK))
-        call check_true(passed, '${m}$ (${k}$): target = CPU statuses and iterations', &
-                        all(st_t == st_c) .and. all(it_t == it_c))
+        call check_true(passed, '${m}$ (${k}$): target = CPU statuses', all(st_t == st_c))
+        call check_true(passed, '${m}$ (${k}$): target = CPU iterations', &
+                        all(abs(it_t - it_c) <= merge(0, MAX_ITER_DIFF, host)))
         do i = 1, NPTS
             if (st_c(i) /= STATUS_OK) then
                 out_t(:, i) = 0.0_${k}$

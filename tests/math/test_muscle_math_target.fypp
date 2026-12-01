@@ -8,8 +8,9 @@
 #! same procedure called on the CPU outside the region (testing.md, GPU): eigenvals (also alone, on
 #! exactly and nearly repeated and triple roots, PROBLEMAS.md: it divided by zero with a repeated largest root),
 #! spectral_decomposition, dEigenvalues_dTensor, the FD_GRAD macro of muscle_fd.fypp and LU6SOLVE; and
-#! fp_exponent and fp_scale (the device replacements of the intrinsics exponent and scale) against the
-#! intrinsics on the CPU, bit for bit, for zeros, subnormals, normals, Inf and NaN (fp_scale also for
+#! fp_exponent and fp_scale (the device replacements of the intrinsics exponent and scale) on the CPU,
+#! bit for bit, against exact references built from doublings and halvings (not from the intrinsics, which
+#! nvfortran gets wrong, PROBLEMAS.md), for zeros, subnormals, normals, Inf and NaN (fp_scale also for
 #! powers that give subnormal results with every rounding case, overflow and total underflow).
 #!
 #! Without MUSCLE_GPU the library carries no `declare target` (@:DEVICE() is empty), so this test is
@@ -124,8 +125,8 @@ contains
     #:for k in REAL_KINDS
 
     function test_fp_exponent_${k}$() result(passed)
-        !! fp_exponent = the intrinsic exponent (CPU) in `real(${k}$)`: +-0, the smallest subnormal and
-        !! subnormals of every bit length, tiny, normals around 1 and up to huge, +-Inf and NaN.
+        !! fp_exponent = the exponent of the standard (exponent_ref) in `real(${k}$)`: +-0, the smallest subnormal
+        !! and subnormals of every bit length, tiny, normals around 1 and up to huge, +-Inf and NaN.
         use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_positive_inf, ieee_negative_inf, ieee_quiet_nan
         use, intrinsic :: iso_fortran_env, only : int32, int64
         logical :: passed
@@ -141,19 +142,19 @@ contains
         n = 16
         do i = 1, 2*digits(1.0_${k}$)
             n = n + 1
-            x(n) = scale(tiny(1.0_${k}$), -i/2)*merge(1.0_${k}$, 1.375_${k}$, mod(i, 2) == 0)
+            x(n) = scale_ref_${k}$(tiny(1.0_${k}$), -i/2)*merge(1.0_${k}$, 1.375_${k}$, mod(i, 2) == 0)
         end do
         do i = 1, n
             ! A subnormal that compares equal to zero: the CPU treats denormals as zero (DAZ, the default
-            ! of ifx), and so does its intrinsic (0); fp_exponent reads the bits (still exact)
+            ! of ifx), and so does the reference (0); fp_exponent reads the bits (still exact)
             if (transfer(x(i), 0_${'int32' if k == 'sp' else 'int64'}$) /= 0 .and. .not. (abs(x(i)) > 0.0_${k}$)) cycle
-            call check_true(passed, '${k}$ fp_exponent = exponent', fp_exponent(x(i)) == exponent(x(i)))
+            call check_true(passed, '${k}$ fp_exponent = exponent', fp_exponent(x(i)) == exponent_ref_${k}$(x(i)))
         end do
     end function test_fp_exponent_${k}$
 
     #:set IK = 'int32' if k == 'sp' else 'int64'
     function test_fp_scale_${k}$() result(passed)
-        !! fp_scale = the intrinsic scale (CPU), bit for bit, in `real(${k}$)`: the values of the fp_exponent
+        !! fp_scale = x 2^n rounded once (scale_ref, CPU), bit for bit, in `real(${k}$)`: the values of the fp_exponent
         !! test plus subnormal significands with every last-bits pattern (ties to even up and down, above
         !! and below the half), times powers n from -(huge) to huge, among them those that take every
         !! value to the subnormal range by 1..digits+2 bits, to overflow and to total underflow. The same
@@ -179,7 +180,7 @@ contains
         n = 16
         do i = 1, 2*P
             n = n + 1
-            x(n) = scale(tiny(1.0_${k}$), -i/2)*merge(1.0_${k}$, 1.375_${k}$, mod(i, 2) == 0)
+            x(n) = scale_ref_${k}$(tiny(1.0_${k}$), -i/2)*merge(1.0_${k}$, 1.375_${k}$, mod(i, 2) == 0)
         end do
         ! Significands ending in ...0100, ...1100, ...0101, ...1011 etc.: shifted right by 2..4 bits they
         ! round down, up, to even down and to even up
@@ -199,9 +200,9 @@ contains
         end do
         do i = 1, n
             do j = 1, nn
-                ref = scale(x(i), ns(j))
+                ref = scale_ref_${k}$(x(i), ns(j))
                 r = fp_scale(x(i), ns(j))
-                ! The CPU may treat subnormals as zero (DAZ/FTZ, the default of ifx): its intrinsic then
+                ! The CPU may treat subnormals as zero (DAZ/FTZ, the default of ifx): the reference then
                 ! flushes a subnormal input or result, while fp_scale works on the bits (still IEEE).
                 ! Skipped: a nonzero subnormal x or result that compares equal to zero
                 if ((ibclr(transfer(x(i), 0_${IK}$), bit_size(0_${IK}$) - 1) /= 0 .and. abs(x(i)) == 0.0_${k}$) &
@@ -232,6 +233,64 @@ contains
         call check_target_ran(passed, '${k}$ fp_scale', host)
         call check_true(passed, '${k}$ fp_scale in a target region = CPU (bits)', all(bits_t(1:n, 1:nn) == bits_c(1:n, 1:nn)))
     end function test_fp_scale_${k}$
+
+    function exponent_ref_${k}$(x) result(e)
+        !! The exponent of the standard (`exponent`) of `x` (`real(${k}$)`), without the intrinsic: 0 for zero,
+        !! huge(0) for Inf and NaN, otherwise e with |x| = f 2^e, f in [0.5, 1), by exact halvings and doublings
+        !! (also of subnormals).
+        real(${k}$), intent(in) :: x
+        integer :: e
+        real(${k}$) :: y
+
+        e = 0
+        if (x == 0.0_${k}$) return
+        e = huge(0)
+        if (x /= x .or. abs(x) > huge(x)) return
+        e = 0
+        y = abs(x)
+        do while (y >= 1.0_${k}$)
+            y = 0.5_${k}$*y
+            e = e + 1
+        end do
+        do while (y < 0.5_${k}$)
+            y = 2.0_${k}$*y
+            e = e - 1
+        end do
+    end function exponent_ref_${k}$
+
+    function scale_ref_${k}$(x, n) result(r)
+        !! x 2^n (`real(${k}$)`) rounded once, without the intrinsic scale: exact doublings (up to the overflow,
+        !! which gives Inf) or exact halvings while the result stays normal, then one product by a normal power
+        !! of two, the only rounding (to a subnormal or to zero).
+        real(${k}$), intent(in) :: x
+        integer, intent(in) :: n
+        real(${k}$) :: r, p
+        integer :: m, j
+
+        r = x
+        if (r /= r .or. abs(r) > huge(r)) return
+        if (n >= 0) then
+            ! The loop stops on the value (zero or past huge), not only on the count: nvfortran -O3 turns a
+            ! counted loop into one product by 2^n, which overflows for x = 0 or x small (PROBLEMAS.md)
+            m = n
+            do while (m > 0 .and. r /= 0.0_${k}$ .and. abs(r) <= huge(r))
+                r = 2.0_${k}$*r
+                m = m - 1
+            end do
+        else
+            m = -n
+            do while (m > 0 .and. abs(r) >= 2.0_${k}$*tiny(r))
+                r = 0.5_${k}$*r
+                m = m - 1
+            end do
+            ! Here |r| < 2 tiny: beyond digits + 2 more halvings the result is zero anyway
+            p = 1.0_${k}$
+            do j = 1, min(m, digits(x) + 2)
+                p = 0.5_${k}$*p
+            end do
+            r = r*p
+        end if
+    end function scale_ref_${k}$
 
     function test_decomposition_nan_${k}$() result(passed)
         !! spectral_decomposition (`real(${k}$)`) with a NaN entry gives NaN eigenvalues: a NaN shear on an equal

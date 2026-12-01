@@ -672,6 +672,7 @@ contains
             a = reshape([1.0_${k}$, -4.0_${k}$, 0.5_${k}$, -2.0_${k}$, 0.25_${k}$, 0.0_${k}$, 3.0_${k}$, -0.5_${k}$, &
                          1.0_${k}$], [3, 3])
             a(i, 2) = qnan
+            ! Needs IEEE comparisons (fails with fast floating-point options, NORM_INF documentation)
             call check_true(passed, '[${k}$] NORM_INF NaN in a row is NaN', ieee_is_nan(NORM_INF(a)))
             a(i, 2) = -pinf
             call check_true(passed, '[${k}$] NORM_INF Inf in a row is Inf', NORM_INF(a) == pinf)

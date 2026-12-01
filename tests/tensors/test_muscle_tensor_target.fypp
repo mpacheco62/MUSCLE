@@ -61,7 +61,8 @@ contains
         #:endif
         logical :: ok
 
-        a%vals = reshape(x, shape(a%vals))
+        ! The literal shape of the storage (shape() is a runtime call that nvfortran does not support on the device)
+        a%vals = reshape(x, ${list(LAY.shape)}$)
         #:for f in FNS
         #:if f in RES_T
         r_${f}$ = ${f}$(a)

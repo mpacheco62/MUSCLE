@@ -5,11 +5,13 @@
 #
 # The library (src/), the tests (tests/) and the benchmarks (benchmarks/) take every flag that depends on the
 # Fortran compiler from the variables below; no other CMakeLists.txt asks for CMAKE_Fortran_COMPILER_ID, except
-# the GPU offload (cmake/MuscleGpu.cmake) and the build checks of src/CMakeLists.txt (UDTIO, audit probe).
+# the GPU offload (cmake/MuscleGpu.cmake), the build checks of src/CMakeLists.txt (UDTIO, audit probe) and the
+# names of the generated sources (cmake/MuscleFypp.cmake, included before this file).
 #
 # What every compiler has to give (the unit tests assume it):
 #   - strict floating point evaluation (no reassociation or contraction) in the code of the tests: gfortran does it
-#     by default; ifx asks for the precise model, but in the Profile build, which wants speed. The library compiled by
+#     by default; ifx asks for the precise model, but in the Profile build, which wants speed; nvfortran asks for
+#     -Kieee -Mnofma (D-057). The library compiled by
 #     ifx uses its fast model (D-042; it may flush the subnormal numbers to zero: no branch of a model depends on
 #     them since D-043);
 #     gfortran's is strict
@@ -41,6 +43,8 @@ if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     set(MUSCLE_COMPILER "gnu")
 elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "IntelLLVM")
     set(MUSCLE_COMPILER "intel")
+elseif(CMAKE_Fortran_COMPILER_ID STREQUAL "NVHPC")
+    set(MUSCLE_COMPILER "nvhpc")
 else()
     message(FATAL_ERROR "Unknown Fortran compiler ID: ${CMAKE_Fortran_COMPILER_ID}.")
 endif()
@@ -70,7 +74,36 @@ else()
     set(_muscle_gpu_build OFF)
 endif()
 
-if(MUSCLE_COMPILER STREQUAL "gnu")
+if(MUSCLE_COMPILER STREQUAL "nvhpc")
+    # Release of NVHPC defaults to -fast (no NaN/Inf/subnormal guarantees), which the library does not assume: -O3
+    string(REPLACE "-fast" "" CMAKE_Fortran_FLAGS_RELEASE "${CMAKE_Fortran_FLAGS_RELEASE}")
+    # -Munixlogical: .true. = 1 everywhere. With the default (-1) the device code of NVHPC 26.9 negates wrongly a
+    # logical that comes from a comparison (.not. gives .true. for both values; PROBLEMAS); every unit (library,
+    # tests, benchmarks) must use the same representation
+    # -Mnovect: from -O2 on, the host vectorizer of NVHPC 26.9 miscompiles unrolled straight-line code (the self
+    # dyadic product .tdotsym. a of 3D repeats the factor a_2 in components 8 to 11; no -Mvect=no<x> suboption
+    # avoids it; the device code is right, PROBLEMAS)
+    # -Kieee: IEEE comparisons and NaN (without it -O3 loses the NaN of NORM_INF and rounds differently from the tests)
+    set(MUSCLE_OPT_LIBRARY -cpp -mp -fPIC -Munixlogical -Mnovect -Kieee $<$<CONFIG:Debug>:-g -O0>)
+    set(MUSCLE_LINK_LIBRARY "")
+    # The tests check IEEE behaviour (NaN, subnormals, exponent): strict IEEE without contraction (-Mnofma), as
+    # the precise model of the ifx tests
+    set(MUSCLE_OPT_TESTS -O3 -Munixlogical -Mnovect -Kieee -Mnofma $<$<CONFIG:Debug>:-g>)
+    set(MUSCLE_LINK_TESTS "")
+    set(MUSCLE_OPT_BENCH -O3 -Munixlogical -Mnovect)
+    # fypp define for the workarounds of NVHPC in the templates (src/materials/muscle_material.fypp)
+    list(APPEND MUSCLE_FYPP_DEFINES MUSCLE_NVHPC)
+    set(MUSCLE_FLAG_NO_INLINE -Mnoinline)
+    set(MUSCLE_FLAGS_HOST_OFFLOAD "")
+    set(MUSCLE_FLAG_FPE_TRAPS -Ktrap=inv,divz,ovf)
+    # -Msyntax-only (nvfortran has no -fsyntax-only: "Unknown switch")
+    set(MUSCLE_FLAGS_COMPILE_FAIL -Msyntax-only)
+    set(MUSCLE_FLAG_INCLUDE -I)
+    # NVFORTRAN-S-0155-Attempt to use private component: <name>, or NVFORTRAN-S-1226-Using structure constructor for
+    # type with private components: <name> (lower case; not "PRIVATE")
+    set(MUSCLE_COMPILE_FAIL_PASS "Attempt to use private component|structure constructor for type with private components")
+    set(MUSCLE_COMPILE_FAIL_FAIL "Unable to open MODULE")
+elseif(MUSCLE_COMPILER STREQUAL "gnu")
     set(MUSCLE_OPT_LIBRARY
         -c -cpp -fopenmp -fPIC -mcmodel=medium
         $<$<CONFIG:Debug>:-g -O0 -Wall -Wextra -Wimplicit-interface -Wsurprising -fcheck=all -fbacktrace -ffpe-trap=zero,overflow,invalid>
@@ -213,3 +246,19 @@ function(muscle_add_compile_fail_test NAME SOURCE)
                          PASS_REGULAR_EXPRESSION "${MUSCLE_COMPILE_FAIL_PASS}"
                          FAIL_REGULAR_EXPRESSION "${MUSCLE_COMPILE_FAIL_FAIL}")
 endfunction()
+
+# Quad precision (real128) for the independent truth of some tests and benchmarks: not every compiler has it
+# (nvfortran 26.9: real128 = -1); without it those tests and benchmarks are not built
+include(CheckFortranSourceCompiles)
+check_fortran_source_compiles("
+program has_real128
+    use, intrinsic :: iso_fortran_env, only : real128
+    implicit none
+    real(real128) :: x
+    x = 1.0_real128
+    print *, x
+end program has_real128" MUSCLE_HAS_REAL128 SRC_EXT F90)
+if(NOT MUSCLE_HAS_REAL128)
+    message(STATUS "MUSCLE: no real128 in this Fortran compiler: the tests and benchmarks with a quad precision "
+                   "truth are not built")
+endif()
