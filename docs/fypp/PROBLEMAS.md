@@ -54,12 +54,12 @@ Estados:
 
 | Problema | Dónde | Estado | Ref. |
 |---|---|---|---|
-| `dstress_dep` omite ∂σ/∂ep | RK | Documentado | D-017.7 |
+| `dstress_dep` omite ∂σ/∂ep (y deriva n a través de su recorte) | RK | Corregido: derivadas de la función recortada | D-017.7, D-061 |
 | `flow_stress = 0` con epd ≤ 0 (tensión nula en el primer incremento) | RK (JCfull: corregido, piso `epmin`, D-043) | Documentado | D-017.7, D-043 |
 | Inf en epd = epdmax y NaN por encima (con tasas realistas) | MRK, RK | Documentado | D-017.7 |
 | Salto en epd = 0⁺; `dstress_dep` = 0 con epd ≤ 1e-12 y finita donde σ es NaN/Inf | MRK | Documentado | D-017.7 |
 | Con F = 1 − χ1·L ≤ 0 la flujo es plana pero las derivadas son grandes (χ2 > 1) | MRK | Documentado | D-017.7 |
-| `dstress_dep` ignora los recortes de `flow_stress` (suelos de ep distintos, X ≤ 0.999) | NNL | Documentado | D-017.7 |
+| `dstress_dep` ignora los recortes de `flow_stress` (suelos de ep distintos, X ≤ 0.999) | NNL | Corregido: derivadas de la función recortada | D-017.7, D-061 |
 | Derivadas evaluadas en el suelo donde la flujo es plana | VA | Documentado | D-017.7 |
 | División por cero si Y(ep) = 0 | Perzyna | Documentado | D-017.7 |
 | MRK en sp: `1 - exp(-n·ep)` pierde precisión con ep chico (cancelación, 4e-5 en ep = 1e-4) | MRK | Documentado | — |
@@ -113,9 +113,9 @@ se conservan como historia.
 | Incrementos de ~1000 deformaciones de fluencia (cpb06) y exponentes extremos de Perzyna no convergen en sp | `closest_point`, `perzyna` sp | Documentado; las pruebas físicas corren sólo en dp | D-018.18g |
 | dp: cinemáticas logarítmicas (kin_ml_*, kin_sl_*) con F = I + 1e-6 dan σ vs ddsdde:ε con error relativo 0.67 (6e-5 con 1e-5). Causa: con brechas < ~3e-6 la forma cerrada toma las raíces como repetidas (P = I/3) y ln C pierde la parte desviadora; σ está mal, no el tangente | log material/espacial dp | Corregido (Jacobi en la franja [1e-12, 1e-2)); desde D-032 sin franja: `eigenprojections` sobre `spectral_decomposition` (error relativo de H ≲ 10 ε/\|F − I\|, el límite de formar C) | D-018.19a, D-032 |
 | `kin_tl_tm_vm_jc` no converge (200 iteraciones) con 1e-4 de deformación, σ ≈ 21 < y0 = 200, en ambos kinds | material TL + time + JC (también sin cinemática) | Corregido: era plástico (flujo a tasa mínima 15.8 MPa) y el Newton se estancaba porque la derivada de tasa es 0 en el piso; el solver usa la derivada por la derecha | D-018.19b |
-| `tm_nnl_vm` con deformación ×40 no converge (200 iteraciones en dp, 177 en sp) | `time` + NNL | Pendiente (Fase 9); excluido del chequeo de status del smoke test | D-018.19 |
+| `tm_nnl_vm` con deformación ×40 no converge (200 iteraciones en dp, 177 en sp) | `time` + NNL | Corregido: con las derivadas consistentes converge (el smoke test vuelve a exigirlo) | D-018.19, D-061 |
 | MRK: NaN desde el primer paso plástico (probable epd > epdmax de la ley, ver viscoplásticas) | `closest_point_time` | Documentado | D-018.2 |
-| Tangente analítico vs numérico: RK ~8 %, NNL 3.5e-4 (pasos convergidos) | `closest_point_time` | Documentado | D-018.10d |
+| Tangente analítico vs numérico: RK ~8 %, NNL 3.5e-4 (pasos convergidos) | `closest_point_time` | Corregido: tangente = numérica (RK ≤ 1.4e-8, NNL ~1e-9) | D-018.10d, D-061 |
 | Sin restricción dγ ≥ 0: incremento grande bilineal + von Mises converge a ep < 0 (−1.84e-2; cp da +2.00e-2); no converge con cpb06/cpb06ex2 (incremento grande) ni yld2004-2 (NaN) | `closest_point_2` | Documentado | D-018.10c |
 | Chaboche n=0.5 + Swift + DP en compresión: 4/6 pasos plásticos sin converger; tangentes con diferencias 1.4–1.6e-5 (Perzyna n=0.5 Hill48, n=5 DP) | `closest_point_perzyna` | Pendiente (Fase 9); con D-018.12a persiste en el caso 6 (tangente DF vs analítico 0.24) | Fase 7 golden |
 | `closest_point_2`: la fila de consistencia del jacobiano 7x7 (`a(7, 1:6) = (-C:df)%vals`) no multiplica por 2 las componentes de corte (la derivada de f respecto de la componente Voigt j es −(C:n):e_j con peso 2 en los cortes): el punto fijo es correcto, pero la convergencia es lineal con cortes (paso Hill grande: 50 iteraciones frente a 7 de `closest_point`; retorno radial no exacto tras una iteración, 1e-10) | `src/solvers/muscle_closest_point_2_body.fypp` | Corregido (2026-11-23): factor 2 en las columnas de corte de la fila 7; Newton exacto. `test_mat_return_mapping` ya la incluye en la convergencia cuadrática y en el retorno radial exacto en 2 iteraciones, y los casos de secuencia de cp2 vuelven al límite de 20 iteraciones | ESTADO_OPTIMO R6, D-049 |

@@ -106,8 +106,12 @@ VISCOPLASTIC_MODELS = ('jc', 'jcfull', 'mrk', 'nnl', 'rk', 'va')
 VISCOPLASTIC_COMPOSED = ('jc', 'jcfull')
 #: Viscoplastic laws with a rate floor (the flow stress is constant below a minimum rate) that give the
 #: Newton iterations of the rate-dependent return mapping the right-hand rate derivative there
-#: (``vp_newton_dstress_dep``, D-018.19b); the others use ``vp_dstress_dep``.
+#: (``vp_newton_dstress_dep``, D-018.19b; the laws with one are ``VISCOPLASTIC_NEWTON``).
 VISCOPLASTIC_FLOOR = ('jc', 'jcfull')
+#: Viscoplastic laws with a derivative of their own for the Newton direction (``vp_newton_dstress_dep``): those of
+#: ``VISCOPLASTIC_FLOOR``, NNL, whose flow stress is flat under the floor of ep (right-hand derivative there), and
+#: Rusinek-Klepaczko (flat at a zero rate, unbounded slope above it: the rate floored at epmin).
+VISCOPLASTIC_NEWTON = VISCOPLASTIC_FLOOR + ('nnl', 'rk')
 
 #: Registered overstress laws \( \dot\lambda = g(\sigma_{eq}, \epsilon_p) \) (D-017): one template
 #: ``src/plasticity/viscoplastic_laws/muscle_os_<name>.fypp`` each (the directory of the flow stress laws),
@@ -1022,12 +1026,12 @@ MODEL_FAMILIES = {
         funcs=(_F('stress'), _F('dstress_dep'), _F('ddstress_ddep'))),
     # Flow stress laws sigma(ep, epd): the partial derivatives, and dstress_dep, the derivative used by
     # the return mapping, d sigma(ep_n + x, x/dt)/dx (with the time step); newton_dstress_dep only in
-    # the laws with a rate floor (D-018.19b).
+    # the laws of VISCOPLASTIC_NEWTON (D-018.19b).
     'vp': ModelFamily(
         prefix='vp', module='muscle_vp_{}', family_module='muscle_vp_laws', models=VISCOPLASTIC_MODELS,
         funcs=(_F('flow_stress', ('sy',)), _F('dflow_dep', ('sy', 'dsy_dep')), _F('dflow_depd', ('sy',)),
                _F('dstress_dep', ('sy', 'dsy_dep')),
-               _F('newton_dstress_dep', ('sy', 'dsy_dep'), models=VISCOPLASTIC_FLOOR)),
+               _F('newton_dstress_dep', ('sy', 'dsy_dep'), models=VISCOPLASTIC_NEWTON)),
         composition=_HARD_COMPOSITION, composed=VISCOPLASTIC_COMPOSED),
     # Overstress laws g(sigma_eq, ep) (plastic multiplier rate).
     'os': ModelFamily(

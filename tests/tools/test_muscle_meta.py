@@ -1060,9 +1060,11 @@ class TestModelFamilies(unittest.TestCase):
         self.assertEqual(mm.model_procs('kin', 'total_lagrangian'),
                          ['update', 'update_norot', 'to_cauchy', 'to_spatial_tangent', 'geometric_tangent', 'is_finite_strain'])
         self.assertEqual(mm.model_procs('hard', 'bilinear'), mm.model_procs('hard'))
-        # Newton derivative of the viscoplastic laws with a rate floor only (D-018.19b)
+        # Newton derivative of the viscoplastic laws with a floor only (D-018.19b; NNL: floor of ep; RK: rate floor)
         self.assertEqual(mm.model_procs('vp', 'jc')[-1], 'newton_dstress_dep')
-        self.assertNotIn('newton_dstress_dep', mm.model_procs('vp', 'rk'))
+        self.assertEqual(mm.model_procs('vp', 'nnl')[-1], 'newton_dstress_dep')
+        self.assertEqual(mm.model_procs('vp', 'rk')[-1], 'newton_dstress_dep')
+        self.assertNotIn('newton_dstress_dep', mm.model_procs('vp', 'mrk'))
         for fam in mm.MODEL_FAMILIES.values():
             for f in fam.funcs:
                 self.assertTrue(f.models is None or set(f.models) <= set(fam.models), (fam.prefix, f.name))

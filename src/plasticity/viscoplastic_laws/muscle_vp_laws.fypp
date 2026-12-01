@@ -14,9 +14,10 @@ module muscle_vp_laws
     !!   strain increment at \( \dot\epsilon_p = \Delta\epsilon_p/\Delta t \),
     !!   \( \partial\sigma/\partial\epsilon_p + \partial\sigma/\partial\dot\epsilon_p/\Delta t \)
     !!   (the historical `dstress_dep` of the return mapping);
-    !! - `vp_newton_dstress_dep(prm, ep, epd, dt, sy, dsy_dep)`: only the laws with a rate floor
-    !!   (`VISCOPLASTIC_FLOOR` of `muscle_meta.py`: Johnson-Cook and full Johnson-Cook), the derivative of the Newton direction of
-    !!   `closest_point_time`: on the floor, the right-hand rate derivative instead of the 0 of the constant part;
+    !! - `vp_newton_dstress_dep(prm, ep, epd, dt[, sy, dsy_dep])`: only the laws with a floor
+    !!   (`VISCOPLASTIC_NEWTON` of `muscle_meta.py`: the rate floor of Johnson-Cook and full Johnson-Cook, the floor of ep of
+    !!   NNL, the rate floor epmin of Rusinek-Klepaczko), the derivative of the Newton direction of
+    !!   `closest_point_time`: on the floor, the right-hand derivative instead of the 0 of the constant part;
     !!   elsewhere `vp_dstress_dep` (the solver calls `vp_dstress_dep` for the other laws).
     !!
     !! `prm` is the parameter type of a law, `ep` the equivalent plastic strain and `epd` its rate,
@@ -36,9 +37,9 @@ module muscle_vp_laws
     use muscle_vp_mrk, only : vp_mrk_${k}$, vp_flow_stress_mrk_${k}$, vp_dflow_dep_mrk_${k}$, &
         & vp_dflow_depd_mrk_${k}$, vp_dstress_dep_mrk_${k}$
     use muscle_vp_nnl, only : vp_nnl_${k}$, vp_flow_stress_nnl_${k}$, vp_dflow_dep_nnl_${k}$, &
-        & vp_dflow_depd_nnl_${k}$, vp_dstress_dep_nnl_${k}$
+        & vp_dflow_depd_nnl_${k}$, vp_dstress_dep_nnl_${k}$, vp_newton_dstress_dep_nnl_${k}$
     use muscle_vp_rk, only : vp_rk_${k}$, vp_flow_stress_rk_${k}$, vp_dflow_dep_rk_${k}$, &
-        & vp_dflow_depd_rk_${k}$, vp_dstress_dep_rk_${k}$
+        & vp_dflow_depd_rk_${k}$, vp_dstress_dep_rk_${k}$, vp_newton_dstress_dep_rk_${k}$
     use muscle_vp_va, only : vp_va_${k}$, vp_flow_stress_va_${k}$, vp_dflow_dep_va_${k}$, &
         & vp_dflow_depd_va_${k}$, vp_dstress_dep_va_${k}$
     #:endfor
@@ -110,6 +111,8 @@ module muscle_vp_laws
         #:for k in REAL_KINDS
         module procedure vp_newton_dstress_dep_jc_${k}$
         module procedure vp_newton_dstress_dep_jcfull_${k}$
+        module procedure vp_newton_dstress_dep_nnl_${k}$
+        module procedure vp_newton_dstress_dep_rk_${k}$
         #:endfor
     end interface vp_newton_dstress_dep
 

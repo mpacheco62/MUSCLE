@@ -15,18 +15,24 @@
 #!   stress in dp), elsewhere dstress_dep (and its closed form);
 #! - Perzyna: overstress psi = 0 exactly with n = 1 (g_psi = 0 for psi <= 0);
 #! - VA: m = 0 (f = 1 - B2, no rate term) and m = 1;
-#! - Rusinek-Klepaczko: the derivatives clamp the rate to [epmin, 0.99 epdmax] and floor
-#!   log10(epdmax/epd) at 0.01 (D-017.7);
+#! - Rusinek-Klepaczko: every clamp of the flow stress (n = 0, sigma* = 0, epd <= 0), where the derivatives are
+#!   those of the clamped function, and newton_dstress_dep (the rate floored at epmin);
 #! - MRK: the derivatives with L = log10(epdmax/epd) between 0 and 1 and at its floor 1e-10;
-#! - NNL: the clamp X <= 0.999 of the flow stress and of the derivatives (they differentiate through
-#!   it, D-017.7), and X = 0 at a large rate (the X^(1/q) terms are dropped).
+#! - NNL: every clamp of the flow stress (X in [0, 0.999], floors of ep, of the rate logarithm and of
+#!   1 - X^(1/q)), where the derivatives are those of the clamped function, and X = 1e-11 (dp);
 #! Tolerances: TOL_K of the formulas (sp 5e-6, dp 1e-12, as test_vp_laws_kinds); TOL_NNL at the NNL
 #! clamp in sp, where 1 - X^(1/q) = 6.7e-4 is a cancellation (up to eps/6.7e-4 = 1.8e-4 relative;
 #! measured sp 4.2e-5 in dflow_depd, dp 0). TOL_FD: the one-sided FD reference of the JC newton
-#! derivative (2nd-order forward stencil, h = 1e-3 epmin: truncation ~ 2/3 (h/epmin)^2 = 6.7e-7).
+#! derivative (2nd-order forward stencil, h = 1e-3 epmin: truncation ~ 2/3 (h/epmin)^2 = 6.7e-7). TOL_NNL_FD (dp):
+#! the central differences of the NNL flow stress (relative step 1e-6: truncation ~ 1e-12, rounding ~ eps/1e-6 = 2e-10)
+#! and the rate derivative at X = 1e-11 (X from S ~ 2.5e-10, a cancellation: ~ eps/2.5e-10 = 4e-7 relative).
+#! TOL_RK_FD (dp): the central differences of the RK flow stress (relative step 1e-6: truncation ~ 1e-12, rounding
+#! ~ eps sigma/(1e-6 x dsigma/dx) <= 1e-7 at the test points, where x dsigma/dx >= sigma/500).
 #:set TOL_K = {'sp': '5.0e-6', 'dp': '1.0e-12'}
 #:set TOL_NNL = {'sp': '5.0e-4', 'dp': '1.0e-12'}
 #:set TOL_FD = '1.0e-5'
+#:set TOL_NNL_FD = '1.0e-6'
+#:set TOL_RK_FD = '1.0e-6'
 
 program test_vp_limits
     use muscle_kinds, only : ${', '.join(REAL_KINDS)}$
@@ -42,9 +48,9 @@ program test_vp_limits
     call record(test_jc_${k}$(), ${10*i + 2}$, 'Johnson-Cook rate floor ${k}$', code)
     call record(test_perzyna_${k}$(), ${10*i + 3}$, 'Perzyna at psi = 0 ${k}$', code)
     call record(test_va_${k}$(), ${10*i + 4}$, 'VA with m = 0 and m = 1 ${k}$', code)
-    call record(test_rk_${k}$(), ${10*i + 5}$, 'Rusinek-Klepaczko clamps of the derivatives ${k}$', code)
+    call record(test_rk_${k}$(), ${10*i + 5}$, 'Rusinek-Klepaczko clamps, their derivatives and newton_dstress_dep ${k}$', code)
     call record(test_mrk_${k}$(), ${10*i + 6}$, 'MRK floor of L in the derivatives ${k}$', code)
-    call record(test_nnl_${k}$(), ${10*i + 7}$, 'NNL clamp of X ${k}$', code)
+    call record(test_nnl_${k}$(), ${10*i + 7}$, 'NNL clamps of the flow stress and their derivatives ${k}$', code)
     call record(test_jc_newton_${k}$(), ${10*i + 8}$, 'Johnson-Cook newton_dstress_dep at and off the rate floor ${k}$', code)
     call record(test_jcfull_newton_${k}$(), ${10*i + 9}$, &
         'full Johnson-Cook rate floor and newton_dstress_dep ${k}$', code)
@@ -379,36 +385,111 @@ contains
     end function test_va_${k}$
 
     function test_rk_${k}$() result(passed)
-        !! Rusinek-Klepaczko in `real(${k}$)`: the rate derivative uses the rate clamped to
-        !! [epmin, 0.99 epdmax] and L = max(log10(epdmax/epd), 0.01) in B (D-017.7), so it is constant
-        !! above 0.99 epdmax and below epmin.
-        use muscle_vp_laws, only : vp_dflow_depd, vp_dstress_dep, vp_rk_${k}$
+        !! Rusinek-Klepaczko in `real(${k}$)`: the partial derivatives are those of `flow_stress` with its clamps
+        !! (the same comparisons), against closed forms written here (`rk_dparts_ref`, dp from the kind-k
+        !! parameters) and, in dp, central differences of the flow stress:
+        !! - inside (n > 0, sigma* > 0): d/dep = B n K^(n-1), d/depd of B, n and sigma*;
+        !! - n clamped at 0 (1 - D2 log10(epd/epdmin) < 0): no n terms (d/dep = 0), and exactly on that clamp
+        !!   (= 0: the clamped branch);
+        !! - sigma* clamped (1 - D1 log10(epdmax/epd) < 0), both clamped (the regime of tm_rk_vm), and exactly on
+        !!   the clamp of sigma* with m < 1 (= 0: the clamped branch; the other one is Inf);
+        !! - epd <= 0 (flow stress 0): every derivative 0;
+        !! - dstress_dep = dflow_dep + dflow_depd/dt;
+        !! - newton_dstress_dep: dstress_dep at the rate floored at epmin (closed form; dp: central differences at
+        !!   epmin), dstress_dep above the floor.
+        use muscle_vp_laws, only : vp_dflow_dep, vp_dflow_depd, vp_dstress_dep, vp_newton_dstress_dep, vp_rk_${k}$
         logical :: passed
-        real(${k}$), parameter :: TOL = ${TOL_K[k]}$_${k}$
+        real(${k}$), parameter :: TOL = ${TOL_K[k]}$_${k}$, DT = 1.0e-3_${k}$
+        ! dep + depd/dt in the library (ifx: fast model, D-042) and here (precise model): a few eps, as test_vp_laws_kinds
+        real(${k}$), parameter :: TOLD = ${'1.0e-6_sp' if k == 'sp' else '1.0e-14_dp'}$
+        integer, parameter :: NP = 4
+        ! Points (D2, rate): inside; n clamped; sigma* clamped; both clamped
+        real(${k}$), parameter :: D2S(NP) = [0.05_${k}$, 0.25_${k}$, 0.05_${k}$, 0.25_${k}$]
+        real(${k}$), parameter :: EPDS(NP) = [1000.0_${k}$, 1000.0_${k}$, 1.0_${k}$, 1.0_${k}$]
+        character(len=16), parameter :: NAMES(NP) = [character(len=16) :: 'inside', 'n clamped', 'sigma* clamped', &
+            'both clamped']
         type(vp_rk_${k}$) :: r
-        real(${k}$) :: ep, dt, high(4), low(4)
-        real(dp) :: ref
-        integer :: j
+        real(${k}$) :: ep, epd, nf, sf, rates(2), lows(4), highs(3)
+        real(dp) :: dep, depd
+        integer :: ip, j
 
         passed = .true.
-        r = vp_rk_${k}$(B0=600.0_${k}$, epdmax=0.01_${k}$, nu=0.02_${k}$, ep0=0.01_${k}$, n0=0.3_${k}$, &
-                      D2=0.05_${k}$, D1=0.2_${k}$, epdmin=1.0e-6_${k}$, sig0=200.0_${k}$, m=1.5_${k}$)
         ep = 0.1_${k}$
-        dt = 1.0e-3_${k}$
-        high = [r%epdmax*0.99_${k}$, r%epdmax, 2.0_${k}$*r%epdmax, 1.0e3_${k}$]
-        ref = rk_drate_ref_${k}$(r%B0, r%ep0, r%n0, r%D2, r%D1, r%nu, r%epdmin, r%epdmax, r%sig0, r%m, ep, &
-                           real(r%epdmax*0.99_${k}$, dp))
-        do j = 1, size(high)
-            call check_approx(passed, '${k}$ RK dflow_depd at epd >= 0.99 epdmax', vp_dflow_depd(r, ep, high(j)), &
-                              real(ref, ${k}$), TOL)
-            call check_approx(passed, '${k}$ RK dstress_dep at epd >= 0.99 epdmax', vp_dstress_dep(r, ep, high(j), dt), &
-                              real(ref/real(dt, dp), ${k}$), TOL)
+        do ip = 1, NP
+            r = vp_rk_${k}$(B0=600.0_${k}$, epdmax=1.0e7_${k}$, nu=0.05_${k}$, ep0=0.01_${k}$, n0=0.3_${k}$, &
+                          D2=D2S(ip), D1=0.2_${k}$, epdmin=1.0e-5_${k}$, sig0=200.0_${k}$, m=1.5_${k}$)
+            epd = EPDS(ip)
+            nf = 1.0_${k}$ - r%D2*log10(epd/r%epdmin)
+            sf = 1.0_${k}$ - r%D1*log10(r%epdmax/epd)
+            call check_true(passed, '${k}$ RK test point, ' // trim(NAMES(ip)), &
+                            (nf > 0.0_${k}$ .eqv. any(ip == [1, 3])) .and. (sf > 0.0_${k}$ .eqv. any(ip == [1, 2])))
+            call rk_dparts_ref_${k}$(r, ep, real(epd, dp), dep, depd)
+            call check_approx(passed, '${k}$ RK dflow_dep, ' // trim(NAMES(ip)), vp_dflow_dep(r, ep, epd), real(dep, ${k}$), TOL)
+            call check_approx(passed, '${k}$ RK dflow_depd, ' // trim(NAMES(ip)), vp_dflow_depd(r, ep, epd), &
+                              real(depd, ${k}$), TOL)
+            call check_approx(passed, '${k}$ RK dstress_dep, ' // trim(NAMES(ip)), vp_dstress_dep(r, ep, epd, DT), &
+                              real(dep + depd/real(DT, dp), ${k}$), TOL)
+            call check_approx(passed, '${k}$ RK dstress_dep = dflow_dep + dflow_depd/dt, ' // trim(NAMES(ip)), &
+                              vp_dstress_dep(r, ep, epd, DT), vp_dflow_dep(r, ep, epd) + vp_dflow_depd(r, ep, epd)/DT, TOLD)
+            if (any(ip == [2, 4])) then
+                call check_approx(passed, '${k}$ RK dflow_dep = 0 with n clamped, ' // trim(NAMES(ip)), &
+                                  vp_dflow_dep(r, ep, epd), 0.0_${k}$, 0.0_${k}$)
+            end if
+            #:if k == 'dp'
+            call rk_check_fd(passed, 'dp RK ' // trim(NAMES(ip)), r, ep, epd)
+            #:endif
         end do
-        low = [r%epmin, r%epmin/2.0_${k}$, 0.0_${k}$, -1.0_${k}$]
-        ref = rk_drate_ref_${k}$(r%B0, r%ep0, r%n0, r%D2, r%D1, r%nu, r%epdmin, r%epdmax, r%sig0, r%m, ep, real(r%epmin, dp))
-        do j = 1, size(low)
-            call check_approx(passed, '${k}$ RK dflow_depd at epd <= epmin', vp_dflow_depd(r, ep, low(j)), &
-                              real(ref, ${k}$), TOL)
+
+        ! n exactly on its clamp (1 - D2 log10(epd/epdmin) = 0, sigma* inside): the clamped branch, no n terms
+        r = vp_rk_${k}$(B0=600.0_${k}$, epdmax=1.0e7_${k}$, nu=0.05_${k}$, ep0=0.01_${k}$, n0=0.3_${k}$, &
+                      D2=0.25_${k}$, D1=0.2_${k}$, epdmin=1.0_${k}$, sig0=200.0_${k}$, m=1.5_${k}$)
+        epd = 1.0e4_${k}$
+        call check_true(passed, '${k}$ RK test point: n on its clamp, sigma* inside', &
+                        1.0_${k}$ - r%D2*log10(epd/r%epdmin) == 0.0_${k}$ .and. 1.0_${k}$ - r%D1*log10(r%epdmax/epd) > 0.0_${k}$)
+        call rk_dparts_ref_${k}$(r, ep, real(epd, dp), dep, depd)
+        call check_approx(passed, '${k}$ RK dflow_dep with n on its clamp', vp_dflow_dep(r, ep, epd), 0.0_${k}$, 0.0_${k}$)
+        call check_approx(passed, '${k}$ RK dflow_depd with n on its clamp', vp_dflow_depd(r, ep, epd), real(depd, ${k}$), TOL)
+
+        ! sigma* on its clamp (1 - D1 log10(epdmax/epd) = 0; -eps with an FMA contraction, nvfortran) with m = 0.5: the
+        ! clamped branch (finite)
+        r = vp_rk_${k}$(B0=600.0_${k}$, epdmax=1.0e7_${k}$, nu=0.05_${k}$, ep0=0.01_${k}$, n0=0.3_${k}$, &
+                      D2=0.05_${k}$, D1=0.2_${k}$, epdmin=1.0e-5_${k}$, sig0=200.0_${k}$, m=0.5_${k}$)
+        epd = 100.0_${k}$
+        call check_true(passed, '${k}$ RK test point: sigma* on its clamp, n inside', &
+                        abs(1.0_${k}$ - r%D1*log10(r%epdmax/epd)) <= epsilon(1.0_${k}$) .and. &
+                        .not. (1.0_${k}$ - r%D1*log10(r%epdmax/epd) > 0.0_${k}$) .and. &
+                        1.0_${k}$ - r%D2*log10(epd/r%epdmin) > 0.0_${k}$)
+        call rk_dparts_ref_${k}$(r, ep, real(epd, dp), dep, depd)
+        call check_approx(passed, '${k}$ RK dflow_depd with sigma* on its clamp', vp_dflow_depd(r, ep, epd), &
+                          real(depd, ${k}$), TOL)
+        call check_approx(passed, '${k}$ RK dflow_dep with sigma* on its clamp', vp_dflow_dep(r, ep, epd), real(dep, ${k}$), TOL)
+
+        ! epd <= 0: the flow stress is 0 (constant), so is every derivative
+        rates = [0.0_${k}$, -1.0_${k}$]
+        do j = 1, size(rates)
+            call check_approx(passed, '${k}$ RK derivatives at epd <= 0', &
+                              [vp_dflow_dep(r, ep, rates(j)), vp_dflow_depd(r, ep, rates(j)), &
+                               vp_dstress_dep(r, ep, rates(j), DT)], &
+                              [0.0_${k}$, 0.0_${k}$, 0.0_${k}$], 0.0_${k}$)
+        end do
+
+        ! newton_dstress_dep: on the floor (epd <= epmin) dstress_dep at epmin (n inside there), above it dstress_dep
+        r = vp_rk_${k}$(B0=600.0_${k}$, epdmax=1.0e7_${k}$, nu=0.05_${k}$, ep0=0.01_${k}$, n0=0.3_${k}$, &
+                      D2=0.25_${k}$, D1=0.2_${k}$, epdmin=1.0e-5_${k}$, sig0=200.0_${k}$, m=1.5_${k}$)
+        call check_true(passed, '${k}$ RK test point: n inside at epmin', 1.0_${k}$ - r%D2*log10(r%epmin/r%epdmin) > 0.0_${k}$)
+        call rk_dparts_ref_${k}$(r, ep, real(r%epmin, dp), dep, depd)
+        lows = [r%epmin, r%epmin/2.0_${k}$, 0.0_${k}$, -1.0_${k}$]
+        do j = 1, size(lows)
+            call check_approx(passed, '${k}$ RK newton_dstress_dep on the floor', vp_newton_dstress_dep(r, ep, lows(j), DT), &
+                              real(dep + depd/real(DT, dp), ${k}$), TOL)
+        end do
+        #:if k == 'dp'
+        call rk_check_fd(passed, 'dp RK at the floor of newton_dstress_dep', r, ep, r%epmin)
+        #:endif
+        highs = [nearest(r%epmin, 1.0_${k}$), 1.0_${k}$, 1000.0_${k}$]
+        do j = 1, size(highs)
+            call check_approx(passed, '${k}$ RK newton_dstress_dep = dstress_dep above the floor', &
+                              vp_newton_dstress_dep(r, ep, highs(j), DT), vp_dstress_dep(r, ep, highs(j), DT), 0.0_${k}$)
         end do
     end function test_rk_${k}$
 
@@ -454,15 +535,23 @@ contains
     end function test_mrk_${k}$
 
     function test_nnl_${k}$() result(passed)
-        !! NNL in `real(${k}$)`: at a small rate X = -kT/G0 S exceeds 0.999 and is clamped there, in the flow
-        !! stress and in the derivatives (which differentiate through the clamp, D-017.7); at a large rate
-        !! X = 0 and the X^(1/q) terms are dropped (1 - X^(1/q) = 1).
-        use muscle_vp_laws, only : vp_flow_stress, vp_dflow_dep, vp_dflow_depd, vp_nnl_${k}$
+        !! NNL in `real(${k}$)`, the clamps of the flow stress and the derivatives there (those of the clamped
+        !! function: the clamped quantity is constant), against closed forms written here and, in dp, central
+        !! differences of the flow stress:
+        !! - X = -kT/G0 S above 0.999 (small rate) and below 0 (large rate): X constant;
+        !! - ep under its floor 1e-10 (flat in ep) and between 1e-10 and 1e-7 (the derivatives floored ep at
+        !!   1e-7 before, D-017.7);
+        !! - epd/epd0 under the floor eps_log of the logarithm (flat in the rate);
+        !! - 1 - X^(1/q) under its floor eps_base (X^(1/q) terms constant);
+        !! - X = 1e-11 (dp): the X^(1/q) term differentiated (it was dropped for X <= 1e-10).
+        !! newton_dstress_dep: the right-hand derivative at the floor of ep (closed form), dstress_dep above it.
+        use muscle_vp_laws, only : vp_flow_stress, vp_dflow_dep, vp_dflow_depd, vp_dstress_dep, vp_newton_dstress_dep, &
+            vp_nnl_${k}$
         logical :: passed
-        real(${k}$), parameter :: TOL = ${TOL_K[k]}$_${k}$, TOLC = ${TOL_NNL[k]}$_${k}$
-        type(vp_nnl_${k}$) :: b
+        real(${k}$), parameter :: TOL = ${TOL_K[k]}$_${k}$, TOLC = ${TOL_NNL[k]}$_${k}$, DT = 0.01_${k}$
+        type(vp_nnl_${k}$) :: b, b2
         real(${k}$) :: ep, epd
-        real(dp) :: x, e, h, xc, base2, dsu, dh, dxp, dxpd, sa, s0, n1, n0, at, kg, q, p
+        real(dp) :: x, e, h, xc, base2, dsu, dh, dxp, dxpd, sa, s0, n1, n0, at, kg, q, p, xr
 
         passed = .true.
         b%sig_a = 350.0_${k}$; b%sig_0 = 600.0_${k}$; b%KG0 = 0.04_${k}$; b%n1 = 0.08_${k}$; b%epd0 = 1.0e8_${k}$
@@ -475,22 +564,21 @@ contains
         dsu = sa*n1*x**(n1 - 1.0_dp)
         dh = at*n0*x**(n0 - 1.0_dp)
 
-        ! Clamp X = 0.999: the unclamped X (with the eps_log floor of the flow stress, or without it in
-        ! the derivatives) is above it
+        ! Clamp X = 0.999 (the unclamped X is above it): X is constant there, so are its terms
         epd = 1.0e-6_${k}$
         e = real(epd, dp)
         call check_true(passed, '${k}$ NNL test point: unclamped X > 0.999', &
                         -kg*(log(max(e/real(b%epd0, dp), real(b%eps_log, dp))) + log(h)) > 0.999_dp)
         xc = real(0.999_${k}$, dp)
         base2 = 1.0_dp - xc**(1.0_dp/q)
-        dxp = (1.0_dp/q)*xc**(1.0_dp/q - 1.0_dp)*(-kg*dh/h)
-        dxpd = (1.0_dp/q)*xc**(1.0_dp/q - 1.0_dp)*(-kg/e)
         call check_approx(passed, '${k}$ NNL flow_stress at the clamp of X', vp_flow_stress(b, ep, epd), &
                           real(sa*x**n1 + s0*base2**(1.0_dp/p)*h, ${k}$), TOLC)
         call check_approx(passed, '${k}$ NNL dflow_dep at the clamp of X', vp_dflow_dep(b, ep, epd), &
-                          real(dsu + s0*(1.0_dp/p)*base2**(1.0_dp/p - 1.0_dp)*(-dxp)*h + s0*base2**(1.0_dp/p)*dh, ${k}$), TOLC)
-        call check_approx(passed, '${k}$ NNL dflow_depd at the clamp of X', vp_dflow_depd(b, ep, epd), &
-                          real(s0*(1.0_dp/p)*base2**(1.0_dp/p - 1.0_dp)*(-dxpd)*h, ${k}$), TOLC)
+                          real(dsu + s0*base2**(1.0_dp/p)*dh, ${k}$), TOLC)
+        call check_approx(passed, '${k}$ NNL dflow_depd at the clamp of X', vp_dflow_depd(b, ep, epd), 0.0_${k}$, 0.0_${k}$)
+        #:if k == 'dp'
+        call nnl_check_fd(passed, 'dp NNL at the clamp of X', b, ep, epd)
+        #:endif
 
         ! X = 0 (S > 0)
         epd = 1.0e12_${k}$
@@ -499,28 +587,178 @@ contains
         call check_approx(passed, '${k}$ NNL flow_stress at X = 0', vp_flow_stress(b, ep, epd), real(sa*x**n1 + s0*h, ${k}$), TOL)
         call check_approx(passed, '${k}$ NNL dflow_dep at X = 0', vp_dflow_dep(b, ep, epd), real(dsu + s0*dh, ${k}$), TOL)
         call check_approx(passed, '${k}$ NNL dflow_depd at X = 0', vp_dflow_depd(b, ep, epd), 0.0_${k}$, 0.0_${k}$)
+        #:if k == 'dp'
+        call nnl_check_fd(passed, 'dp NNL at X = 0', b, ep, epd)
+        #:endif
+
+        ! ep under its floor 1e-10 (X inside its clamps): no ep dependence
+        ep = 1.0e-12_${k}$
+        epd = 1.0_${k}$
+        x = real(1.0e-10_${k}$, dp)
+        e = real(epd, dp)
+        h = 1.0_dp + at*real(1.0e-10_${k}$, dp)**n0
+        xr = -kg*(log(e/real(b%epd0, dp)) + log(h))
+        call check_true(passed, '${k}$ NNL test point: X inside (0, 0.999) at the floor of ep', xr > 0.01_dp .and. xr < 0.99_dp)
+        base2 = 1.0_dp - xr**(1.0_dp/q)
+        dxpd = (1.0_dp/q)*xr**(1.0_dp/q - 1.0_dp)*(-kg/e)
+        call check_approx(passed, '${k}$ NNL dflow_dep under the floor of ep', vp_dflow_dep(b, ep, epd), 0.0_${k}$, 0.0_${k}$)
+        call check_approx(passed, '${k}$ NNL dflow_depd under the floor of ep', vp_dflow_depd(b, ep, epd), &
+                          real(s0*(1.0_dp/p)*base2**(1.0_dp/p - 1.0_dp)*(-dxpd)*h, ${k}$), TOL)
+        #:if k == 'dp'
+        call nnl_check_fd(passed, 'dp NNL under the floor of ep', b, ep, epd)
+        #:endif
+        ! ep exactly on its floor 1e-10: the clamped branch
+        call check_approx(passed, '${k}$ NNL dflow_dep at ep = 1e-10', vp_dflow_dep(b, 1.0e-10_${k}$, epd), 0.0_${k}$, 0.0_${k}$)
+        ! The Newton direction there: the right-hand derivative at the floor (ep terms at 1e-10), plus the rate term
+        dsu = sa*n1*x**(n1 - 1.0_dp)
+        dh = at*n0*x**(n0 - 1.0_dp)
+        dxp = (1.0_dp/q)*xr**(1.0_dp/q - 1.0_dp)*(-kg*dh/h)
+        call check_approx(passed, '${k}$ NNL newton_dstress_dep under the floor of ep', vp_newton_dstress_dep(b, ep, epd, DT), &
+                          real(dsu + s0*(1.0_dp/p)*base2**(1.0_dp/p - 1.0_dp)*(-dxp)*h + s0*base2**(1.0_dp/p)*dh &
+                               + s0*(1.0_dp/p)*base2**(1.0_dp/p - 1.0_dp)*(-dxpd)*h/real(DT, dp), ${k}$), TOL)
+
+        ! ep between the floor 1e-10 and 1e-7 (X inside its clamps): the full derivative at ep
+        ep = 1.0e-8_${k}$
+        x = real(ep, dp)
+        h = 1.0_dp + at*x**n0
+        dsu = sa*n1*x**(n1 - 1.0_dp)
+        dh = at*n0*x**(n0 - 1.0_dp)
+        xr = -kg*(log(e/real(b%epd0, dp)) + log(h))
+        call check_true(passed, '${k}$ NNL test point: X inside (0, 0.999) at ep = 1e-8', xr > 0.01_dp .and. xr < 0.99_dp)
+        base2 = 1.0_dp - xr**(1.0_dp/q)
+        dxp = (1.0_dp/q)*xr**(1.0_dp/q - 1.0_dp)*(-kg*dh/h)
+        call check_approx(passed, '${k}$ NNL dflow_dep at ep = 1e-8', vp_dflow_dep(b, ep, epd), &
+                          real(dsu + s0*(1.0_dp/p)*base2**(1.0_dp/p - 1.0_dp)*(-dxp)*h + s0*base2**(1.0_dp/p)*dh, ${k}$), TOL)
+        #:if k == 'dp'
+        call nnl_check_fd(passed, 'dp NNL at ep = 1e-8', b, ep, epd)
+        #:endif
+        call check_approx(passed, '${k}$ NNL newton_dstress_dep = dstress_dep above the floor of ep', &
+                          vp_newton_dstress_dep(b, ep, epd, DT), vp_dstress_dep(b, ep, epd, DT), 0.0_${k}$)
+
+        ! epd/epd0 under the floor eps_log of the logarithm (smaller KG0: X inside its clamps): flat in the rate
+        b2 = b
+        b2%KG0 = 0.01_${k}$
+        ep = 0.01_${k}$
+        epd = 1.0e-5_${k}$
+        x = real(ep, dp)
+        e = real(epd, dp)
+        h = 1.0_dp + at*x**n0
+        dsu = sa*n1*x**(n1 - 1.0_dp)
+        dh = at*n0*x**(n0 - 1.0_dp)
+        call check_true(passed, '${k}$ NNL test point: epd/epd0 under eps_log', e/real(b2%epd0, dp) < real(b2%eps_log, dp))
+        xr = -real(b2%KG0, dp)*(log(real(b2%eps_log, dp)) + log(h))
+        call check_true(passed, '${k}$ NNL test point: X inside (0, 0.999) on the floor of the rate', &
+                        xr > 0.01_dp .and. xr < 0.99_dp)
+        base2 = 1.0_dp - xr**(1.0_dp/q)
+        dxp = (1.0_dp/q)*xr**(1.0_dp/q - 1.0_dp)*(-real(b2%KG0, dp)*dh/h)
+        call check_approx(passed, '${k}$ NNL dflow_depd on the floor of the rate', vp_dflow_depd(b2, ep, epd), &
+                          0.0_${k}$, 0.0_${k}$)
+        call check_approx(passed, '${k}$ NNL dflow_dep on the floor of the rate', vp_dflow_dep(b2, ep, epd), &
+                          real(dsu + s0*(1.0_dp/p)*base2**(1.0_dp/p - 1.0_dp)*(-dxp)*h + s0*base2**(1.0_dp/p)*dh, ${k}$), TOL)
+        #:if k == 'dp'
+        call nnl_check_fd(passed, 'dp NNL on the floor of the rate', b2, ep, epd)
+        #:endif
+        ! The rate exactly on its floor eps_log (epd0 = 1e-8: X inside its clamps): the clamped branch
+        b2 = b
+        b2%epd0 = 1.0e-8_${k}$
+        call check_approx(passed, '${k}$ NNL dflow_depd at epd = eps_log', vp_dflow_depd(b2, ep, b2%eps_log), 0.0_${k}$, 0.0_${k}$)
+
+        ! 1 - X^(1/q) under its floor eps_base = 0.01 (X = 0.995 inside its clamps): the X^(1/q) terms constant
+        b2 = b
+        b2%eps_base = 0.01_${k}$
+        epd = real(real(b%epd0, dp)*exp(-0.995_dp/kg)/h, ${k}$)
+        e = real(epd, dp)
+        xr = -kg*(log(e/real(b%epd0, dp)) + log(h))
+        call check_true(passed, '${k}$ NNL test point: X inside (0, 0.999), 1 - X^(1/q) < eps_base', &
+                        xr > 0.99_dp .and. xr < 0.999_dp .and. 1.0_dp - xr**(1.0_dp/q) < real(b2%eps_base, dp))
+        base2 = real(b2%eps_base, dp)
+        call check_approx(passed, '${k}$ NNL flow_stress on the floor of 1 - X^(1/q)', vp_flow_stress(b2, ep, epd), &
+                          real(sa*x**n1 + s0*base2**(1.0_dp/p)*h, ${k}$), TOL)
+        call check_approx(passed, '${k}$ NNL dflow_dep on the floor of 1 - X^(1/q)', vp_dflow_dep(b2, ep, epd), &
+                          real(dsu + s0*base2**(1.0_dp/p)*dh, ${k}$), TOL)
+        call check_approx(passed, '${k}$ NNL dflow_depd on the floor of 1 - X^(1/q)', vp_dflow_depd(b2, ep, epd), &
+                          0.0_${k}$, 0.0_${k}$)
+        #:if k == 'dp'
+        call nnl_check_fd(passed, 'dp NNL on the floor of 1 - X^(1/q)', b2, ep, epd)
+
+        ! X = 1e-11 (dp only: in sp the rate cannot place X there): the X^(1/q) term of the rate derivative
+        epd = real(b%epd0, dp)*exp(-1.0e-11_dp/kg)/h
+        e = epd
+        xr = -kg*(log(e/real(b%epd0, dp)) + log(h))
+        call check_true(passed, 'dp NNL test point: 0 < X < 1e-10', xr > 0.0_dp .and. xr < 1.0e-10_dp)
+        dxpd = (1.0_dp/q)*xr**(1.0_dp/q - 1.0_dp)*(-kg/e)
+        call check_approx(passed, 'dp NNL dflow_depd at X = 1e-11', vp_dflow_depd(b, ep, epd), &
+                          s0*(1.0_dp/p)*(1.0_dp - xr**(1.0_dp/q))**(1.0_dp/p - 1.0_dp)*(-dxpd)*h, ${TOL_NNL_FD}$_dp)
+        #:endif
     end function test_nnl_${k}$
 
-    function rk_drate_ref_${k}$(B0_k, ep0_k, n0_k, D2_k, D1_k, nu_k, epdmin_k, epdmax_k, sig0_k, m_k, ep_k, e) result(res)
-        !! Rate derivative of Rusinek-Klepaczko (module documentation) at the rate `e` (already clamped),
-        !! with L = max(log10(epdmax/e), 0.01) in B and without sigma* when its base is <= 1e-10, in dp
-        !! from the `real(${k}$)` parameters.
-        real(${k}$), intent(in) :: B0_k, ep0_k, n0_k, D2_k, D1_k, nu_k, epdmin_k, epdmax_k, sig0_k, m_k, ep_k
+    subroutine rk_dparts_ref_${k}$(r, ep_k, e, dep, depd)
+        !! Partial derivatives of Rusinek-Klepaczko (module documentation; the clamps of the flow stress decided here,
+        !! in dp) at the rate `e` > 0, in dp from the `real(${k}$)` parameters: d/dep = B n K^(n-1) and
+        !! d/depd = B' K^n + B K^n ln(K) n' + sigma*', with d log10(1/epd)/depd = -1/(epd ln 10).
+        use muscle_vp_laws, only : vp_rk_${k}$
+        type(vp_rk_${k}$), intent(in) :: r
+        real(${k}$), intent(in) :: ep_k
         real(dp), intent(in) :: e
-        real(dp) :: res
-        real(dp) :: b0, n0, d2, d1, nu, emax, kb, nv, el, bv, sf, ln10
+        real(dp), intent(out) :: dep, depd
+        real(dp) :: b0, n0, d2, d1, nu, m, sig0, kb, nf, nv, lm, bv, sf, ln10
 
-        b0 = real(B0_k, dp); n0 = real(n0_k, dp); d2 = real(D2_k, dp); d1 = real(D1_k, dp)
-        nu = real(nu_k, dp); emax = real(epdmax_k, dp)
+        b0 = real(r%B0, dp); n0 = real(r%n0, dp); d2 = real(r%D2, dp); d1 = real(r%D1, dp)
+        nu = real(r%nu, dp); m = real(r%m, dp); sig0 = real(r%sig0, dp)
         ln10 = log(10.0_dp)
-        kb = real(ep0_k, dp) + real(ep_k, dp)
-        nv = n0*max(0.0_dp, 1.0_dp - d2*log10(e/real(epdmin_k, dp)))
-        el = max(log10(emax/e), 0.01_dp)
-        bv = b0*el**(-nu)
-        res = b0*nu*el**(-nu - 1.0_dp)/(e*ln10)*kb**nv + bv*kb**nv*log(kb)*(-n0*d2/(e*ln10))
-        sf = 1.0_dp - d1*log10(emax/e)
-        if (sf > 1.0e-10_dp) res = res + real(sig0_k, dp)*real(m_k, dp)*sf**(real(m_k, dp) - 1.0_dp)*d1/(e*ln10)
-    end function rk_drate_ref_${k}$
+        kb = real(r%ep0, dp) + real(ep_k, dp)
+        lm = log10(real(r%epdmax, dp)/e)
+        bv = b0*lm**(-nu)
+        nf = 1.0_dp - d2*log10(e/real(r%epdmin, dp))
+        nv = 0.0_dp
+        dep = 0.0_dp
+        depd = 0.0_dp
+        if (nf > 0.0_dp) then
+            nv = n0*nf
+            dep = bv*nv*kb**(nv - 1.0_dp)
+            depd = bv*kb**nv*log(kb)*(-n0*d2/(e*ln10))
+        end if
+        depd = depd + b0*nu*lm**(-nu - 1.0_dp)/(e*ln10)*kb**nv
+        sf = 1.0_dp - d1*lm
+        if (sf > 0.0_dp) depd = depd + sig0*m*sf**(m - 1.0_dp)*d1/(e*ln10)
+    end subroutine rk_dparts_ref_${k}$
     #:endfor
+
+    #:if 'dp' in REAL_KINDS
+
+    subroutine nnl_check_fd(passed, label, b, ep, epd)
+        !! NNL derivatives in dp against central differences of its flow stress (relative steps 1e-6 of ep and of
+        !! epd; the test points stay on one side of every clamp over the step).
+        use muscle_vp_laws, only : vp_flow_stress, vp_dflow_dep, vp_dflow_depd, vp_nnl_dp
+        logical, intent(inout) :: passed
+        character(len=*), intent(in) :: label
+        type(vp_nnl_dp), intent(in) :: b
+        real(dp), intent(in) :: ep, epd
+        real(dp) :: h
+        h = 1.0e-6_dp*ep
+        call check_approx(passed, label // ': dflow_dep vs FD', vp_dflow_dep(b, ep, epd), &
+                          (vp_flow_stress(b, ep + h, epd) - vp_flow_stress(b, ep - h, epd))/(2.0_dp*h), ${TOL_NNL_FD}$_dp)
+        h = 1.0e-6_dp*epd
+        call check_approx(passed, label // ': dflow_depd vs FD', vp_dflow_depd(b, ep, epd), &
+                          (vp_flow_stress(b, ep, epd + h) - vp_flow_stress(b, ep, epd - h))/(2.0_dp*h), ${TOL_NNL_FD}$_dp)
+    end subroutine nnl_check_fd
+
+    subroutine rk_check_fd(passed, label, r, ep, epd)
+        !! Rusinek-Klepaczko derivatives in dp against central differences of its flow stress (relative steps 1e-6 of
+        !! ep and of epd; the test points stay on one side of every clamp over the step).
+        use muscle_vp_laws, only : vp_flow_stress, vp_dflow_dep, vp_dflow_depd, vp_rk_dp
+        logical, intent(inout) :: passed
+        character(len=*), intent(in) :: label
+        type(vp_rk_dp), intent(in) :: r
+        real(dp), intent(in) :: ep, epd
+        real(dp) :: h
+        h = 1.0e-6_dp*ep
+        call check_approx(passed, label // ': dflow_dep vs FD', vp_dflow_dep(r, ep, epd), &
+                          (vp_flow_stress(r, ep + h, epd) - vp_flow_stress(r, ep - h, epd))/(2.0_dp*h), ${TOL_RK_FD}$_dp)
+        h = 1.0e-6_dp*epd
+        call check_approx(passed, label // ': dflow_depd vs FD', vp_dflow_depd(r, ep, epd), &
+                          (vp_flow_stress(r, ep, epd + h) - vp_flow_stress(r, ep, epd - h))/(2.0_dp*h), ${TOL_RK_FD}$_dp)
+    end subroutine rk_check_fd
+    #:endif
 
 end program test_vp_limits

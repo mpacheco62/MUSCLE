@@ -2454,3 +2454,30 @@ con su modelo por defecto) y las banderas rápidas generan de todos modos: gfort
 (7 rondas, un núcleo): `.dev.` sola 0.60–0.85 con gfortran (`-O3` y LTO), los demás 0.95–1.05; leyes y materiales ±5 %
 y ±2 %. GPU Intel: menos GRF en von Mises y menos spill en 5 materiales. Escalera de banderas: gfortran `-Ofast` deja
 de fallar en Perzyna; los demás peldaños igual.
+
+## D-061 — Derivadas de NNL y Rusinek-Klepaczko consistentes con los recortes de su tensión de fluencia; dirección de Newton propia (2026-12-01)
+
+**Estado:** Aceptada (decisiones del usuario 2026-11-30 y 2026-12-01 en la rama de prueba `perf/tensors-compilers`,
+puntos 27 y 28). Reemplaza las partes de NNL y RK de D-017.7 y cierra la diferencia entre tangente analítica y numérica de
+D-018.10d para las dos leyes.
+**Contexto:** las derivadas ignoraban los recortes de `flow_stress`. NNL: piso de ep en 1e-10 en la función y 1e-7 en las
+derivadas (la derivada salía 6 a 165 veces menor que la diferencia finita para ep entre los dos), sin los pisos de los
+logaritmos, a través del tope X ≤ 0.999 y del piso `eps_base`, y sin el término de X^(1/q) para X ≤ 1e-10. RK: sin
+∂σ/∂εp y con el término de n aunque n esté recortado a 0 (20 a 52 veces la diferencia finita). Newton era lento: el punto
+7 del test target de `tm_nnl_vm` llegaba a 200 iteraciones (también en la CPU), RK hasta 27 en sp y 84 en dp, y en la RTX
+un redondeo distinto bastaba para que `tm_nnl_vm` no convergiera.
+**Decisión:** (1) las derivadas parciales (`dflow_dep`, `dflow_depd`, `dstress_dep`) son las de la función recortada:
+sobre un recorte la cantidad recortada es constante; en el borde exacto, la rama recortada (las mismas comparaciones que
+`flow_stress`); NNL: el término de X^(1/q) para todo X > 0; RK: ∂σ/∂εp incluida, el umbral de σ* en `> 0` (el de la
+función). (2) `vp_newton_dstress_dep` propia (`VISCOPLASTIC_NEWTON` de `muscle_meta.py`), porque Newton parte de un punto
+donde la función recortada es plana y con la derivada exacta no avanza (NNL: ep = 0; RK: tasa 0, NaN en los 24 puntos):
+NNL, la derivada por la derecha en el piso de ep; RK, la de la tasa con piso `epmin` (como el piso de tasa de JC,
+D-018.19b). La tangente consistente usa las derivadas exactas. Alternativas descartadas: corregir sólo el término que
+frena a Newton (la tangente seguiría lejos de la numérica); para RK, la regularización original de la tasa o `epmin` sólo
+con tasa ≤ 0 (las mismas iteraciones; la primera puede llevar un iterado sobre `epdmax`, donde la función es NaN).
+**Efecto:** iteraciones del test target NNL 6–11 y RK 5–10 (antes hasta 200 y 84); tangente analítica = numérica (NNL
+~1e-9 frente a 3.5e-4, RK ≤ 1.4e-8 frente a 8.7e-2); el smoke test vuelve a exigir la convergencia de NNL (×40 y ×150);
+el test de secuencia de `closest_point_time` sin tolerancias ni topes especiales para NNL y RK; 2 registros de referencia
+del caso 6 (NNL) actualizados. Tests: formas cerradas en cada recorte y en sus bordes exactos más diferencias centrales en
+dp (`test_muscle_vp_laws_limits.fypp`); mutaciones de las líneas nuevas (NNL 80/86, las 6 sobrevivientes inalcanzables;
+RK 52/52); en una grilla densa de RK, 0 de 72963 puntos fuera; revisión independiente de las dos.

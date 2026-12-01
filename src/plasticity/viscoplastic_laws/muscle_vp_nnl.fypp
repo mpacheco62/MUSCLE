@@ -13,19 +13,26 @@ module muscle_vp_nnl
     !! with \( \bar\epsilon_p = \max(\epsilon_p, 10^{-10}) \), \( \dot{\bar\epsilon}_p =
     !! \max(\dot\epsilon_p, \varepsilon_l) \), \( \varepsilon_l \) = `eps_log` and \( \varepsilon_b \) =
     !! `eps_base`. The derivative with respect to the plastic strain increment is `dstress_dep` =
-    !! `dflow_dep + dflow_depd/dt` (same results as the original code, also for \( \Delta t = 0 \):
-    !! \( \pm\infty \) or NaN).
+    !! `dflow_dep + dflow_depd/dt` (for \( \Delta t = 0 \), as the original code: \( \pm\infty \) or NaN).
     !!
-    !! Known issue (D-017.7, kept with the same results as the original code): the derivatives ignore
-    !! the clamps of `flow_stress`: they floor \( \epsilon_p \) at \( 10^{-7} \) (not \( 10^{-10} \)), use
-    !! \( \ln \) without the `eps_log` floors, differentiate through the clamp \( X \le 0.999 \) and the
-    !! floor `eps_base`, and drop the \( X^{1/q} \) terms for \( X \le 10^{-10} \); so they are not the
-    !! derivatives of `flow_stress` near those limits.
+    !! The partial derivatives are those of `flow_stress` with its clamps: on the floor of \( \epsilon_p \),
+    !! on the `eps_log` floors of the logarithms, with \( X \) clamped to 0 or 0.999 and on the floor
+    !! `eps_base` the clamped quantity is constant and its terms drop; on the boundary of a clamp, those of
+    !! the clamped branch (the same comparisons as `flow_stress`). With \( 0 < X < 0.999 \) the
+    !! \( X^{1/q} \) term is differentiated for every \( X \) (its slope grows without bound as
+    !! \( X \to 0 \) when \( q > 1 \)). Before D-061 they ignored the clamps (D-017.7).
+    !!
+    !! `newton_dstress_dep`: `dstress_dep` for the Newton direction of the return mapping, with the
+    !! right-hand derivative at the floor of \( \epsilon_p \) instead of the 0 of the flat part, so that an
+    !! iteration started at \( \epsilon_p = 0 \) sees the slope of the law (as the rate floor of Johnson-Cook,
+    !! D-018.19b); elsewhere `dstress_dep`. Only the floor of \( \epsilon_p \): on the rate floors the Newton
+    !! direction keeps the 0 of `dstress_dep`, which is the right-hand derivative too when \( \dot\epsilon_0 \ge 1 \)
+    !! (the floor of \( \dot\epsilon_p/\dot\epsilon_0 \) extends beyond `eps_log`), not when \( \dot\epsilon_0 < 1 \).
     !!
     !! Kernel API: parameter types `vp_nnl_<k>` and `pure` functions `vp_flow_stress_nnl_<k>(prm, ep,
-    !! epd)`, `vp_dflow_dep_nnl_<k>`, `vp_dflow_depd_nnl_<k>(prm, ep, epd)` and
-    !! `vp_dstress_dep_nnl_<k>(prm, ep, epd, dt)` for each real kind, also through the generics `vp_*`
-    !! of `muscle_vp_laws`.
+    !! epd)`, `vp_dflow_dep_nnl_<k>`, `vp_dflow_depd_nnl_<k>(prm, ep, epd)`,
+    !! `vp_dstress_dep_nnl_<k>(prm, ep, epd, dt)` and `vp_newton_dstress_dep_nnl_<k>(prm, ep, epd, dt)` for
+    !! each real kind, also through the generics `vp_*` of `muscle_vp_laws`.
     use muscle_kinds, only : ${', '.join(REAL_KINDS)}$
     implicit none
     private
@@ -33,7 +40,7 @@ module muscle_vp_nnl
     #:for k in REAL_KINDS
     public :: vp_nnl_${k}$
     public :: vp_flow_stress_nnl_${k}$, vp_dflow_dep_nnl_${k}$, vp_dflow_depd_nnl_${k}$, &
-        & vp_dstress_dep_nnl_${k}$
+        & vp_dstress_dep_nnl_${k}$, vp_newton_dstress_dep_nnl_${k}$
     #:endfor
 
     #:for k in REAL_KINDS
@@ -97,9 +104,11 @@ contains
         res = sig_u + prm%sig_0*(base2**(1.0_${k}$/prm%p))*h_ep
     end function vp_flow_stress_nnl_${k}$
 
-    pure subroutine vp_nnl_dparts_${k}$(prm, ep, epd, dep, depd)
-        !! Partial derivatives of the NNL model in `real(${k}$)` (original formulas and operation
-        !! order, see the known issue of the module documentation).
+    pure subroutine vp_nnl_dparts_${k}$(prm, ep, epd, newton, dep, depd)
+        !! Partial derivatives of the NNL model in `real(${k}$)`: those of `flow_stress` with its clamps, each
+        !! clamp by the same comparison as there (on a clamp the derivative of the clamped quantity is 0; on its
+        !! boundary that of the clamped branch). Away from the clamps the original formulas and operation order.
+        !! With `newton`, the right-hand derivative at the floor of ep (Newton direction).
         implicit none
         @:DEVICE()
         type(vp_nnl_${k}$), intent(in) :: prm
@@ -108,47 +117,67 @@ contains
             !! Equivalent plastic strain.
         real(${k}$), intent(in) :: epd
             !! Equivalent plastic strain rate.
+        logical, intent(in) :: newton
+            !! `.true.`: on the floor of ep, the derivative of the ep terms at the floor (right-hand).
         real(${k}$), intent(out) :: dep
             !! \( \partial\sigma/\partial\epsilon_p \).
         real(${k}$), intent(out) :: depd
             !! \( \partial\sigma/\partial\dot\epsilon_p \).
-        real(${k}$) :: ep_eff, epd_eff, S, X, X_pow, base2, factor_h
+        real(${k}$) :: ep_eff, epd_eff, S, Xr, X, X_pow, base2, factor_h, dh_dep
         real(${k}$) :: dsig_u_dep, dsig_as_dep
         real(${k}$) :: dS_dep, dX_dep, dXpow_dep, dbase2_dep
-        real(${k}$) :: dX_depd, dXpow_depd
+        real(${k}$) :: dX_depd, dXpow_depd, dbase2_depd
+        logical :: ep_free, rate_free, x_free
 
-        ep_eff = max(ep, 1.0e-7_${k}$)
+        ! The same quantities as flow_stress (floor of ep, floors of the rate and of the logarithms, clamp of X)
+        ep_eff = max(ep, 1.0e-10_${k}$)
         epd_eff = max(epd, prm%eps_log)
-
-        dsig_u_dep = prm%sig_a*prm%n1*(ep_eff**(prm%n1 - 1.0_${k}$))
-
         factor_h = 1.0_${k}$ + prm%at*(ep_eff**prm%n0)
-        S = log(epd_eff/prm%epd0) + log(factor_h)
-        X = max(0.0_${k}$, min(0.999_${k}$, -prm%KG0*S))
-
+        S = log(max(epd_eff/prm%epd0, prm%eps_log)) + log(max(factor_h, prm%eps_log))
+        Xr = -prm%KG0*S
+        X = max(0.0_${k}$, min(0.999_${k}$, Xr))
         X_pow = X**(1.0_${k}$/prm%q)
         base2 = max(prm%eps_base, 1.0_${k}$ - X_pow)
 
-        dS_dep = (prm%at*prm%n0*ep_eff**(prm%n0 - 1.0_${k}$))/factor_h
-        dX_dep = -prm%KG0*dS_dep
-
-        dXpow_dep = 0.0_${k}$
-        if (X > 1.0e-10_${k}$) then
-            dXpow_dep = (1.0_${k}$/prm%q)*(X**(1.0_${k}$/prm%q - 1.0_${k}$))*dX_dep
+        ! On the floor of ep the strain terms are constant (for the Newton direction: their slope at the floor)
+        ep_free = ep > 1.0e-10_${k}$ .or. newton
+        dsig_u_dep = 0.0_${k}$
+        dh_dep = 0.0_${k}$
+        if (ep_free) then
+            dsig_u_dep = prm%sig_a*prm%n1*(ep_eff**(prm%n1 - 1.0_${k}$))
+            dh_dep = prm%at*prm%n0*ep_eff**(prm%n0 - 1.0_${k}$)
         end if
-        dbase2_dep = -dXpow_dep
 
-        dsig_as_dep = (prm%sig_0*(1.0_${k}$/prm%p)*base2**(1.0_${k}$/prm%p - 1.0_${k}$)*dbase2_dep)*factor_h + &
-                      (prm%sig_0*base2**(1.0_${k}$/prm%p))*(prm%at*prm%n0*ep_eff**(prm%n0 - 1.0_${k}$))
+        ! S: zero derivative of a logarithm on its floor
+        dS_dep = 0.0_${k}$
+        if (factor_h > prm%eps_log) dS_dep = dh_dep/factor_h
+        rate_free = epd > prm%eps_log .and. epd_eff/prm%epd0 > prm%eps_log
 
-        dX_depd = -prm%KG0/epd_eff
+        ! X: zero derivative on the clamps 0 and 0.999; X^(1/q) differentiated for every X > 0
+        x_free = Xr > 0.0_${k}$ .and. Xr < 0.999_${k}$
+        dX_depd = 0.0_${k}$
+        dXpow_dep = 0.0_${k}$
         dXpow_depd = 0.0_${k}$
-        if (X > 1.0e-10_${k}$) then
+        if (x_free) then
+            dX_dep = -prm%KG0*dS_dep
+            if (rate_free) dX_depd = -prm%KG0/epd_eff
+            dXpow_dep = (1.0_${k}$/prm%q)*(X**(1.0_${k}$/prm%q - 1.0_${k}$))*dX_dep
             dXpow_depd = (1.0_${k}$/prm%q)*(X**(1.0_${k}$/prm%q - 1.0_${k}$))*dX_depd
         end if
 
+        ! base2: zero derivative on its floor eps_base
+        dbase2_dep = 0.0_${k}$
+        dbase2_depd = 0.0_${k}$
+        if (1.0_${k}$ - X_pow > prm%eps_base) then
+            dbase2_dep = -dXpow_dep
+            dbase2_depd = -dXpow_depd
+        end if
+
+        dsig_as_dep = (prm%sig_0*(1.0_${k}$/prm%p)*base2**(1.0_${k}$/prm%p - 1.0_${k}$)*dbase2_dep)*factor_h + &
+                      (prm%sig_0*base2**(1.0_${k}$/prm%p))*dh_dep
+
         dep = dsig_u_dep + dsig_as_dep
-        depd = (prm%sig_0*(1.0_${k}$/prm%p)*base2**(1.0_${k}$/prm%p - 1.0_${k}$)*(-dXpow_depd))*factor_h
+        depd = (prm%sig_0*(1.0_${k}$/prm%p)*base2**(1.0_${k}$/prm%p - 1.0_${k}$)*dbase2_depd)*factor_h
     end subroutine vp_nnl_dparts_${k}$
 
     pure function vp_dflow_dep_nnl_${k}$(prm, ep, epd) &
@@ -166,7 +195,7 @@ contains
         real(${k}$) :: res
             !! \( \partial\sigma/\partial\epsilon_p \).
         real(${k}$) :: depd
-        call vp_nnl_dparts_${k}$(prm, ep, epd, res, depd)
+        call vp_nnl_dparts_${k}$(prm, ep, epd, .false., res, depd)
     end function vp_dflow_dep_nnl_${k}$
 
     pure function vp_dflow_depd_nnl_${k}$(prm, ep, epd) &
@@ -184,7 +213,7 @@ contains
         real(${k}$) :: res
             !! \( \partial\sigma/\partial\dot\epsilon_p \).
         real(${k}$) :: dep
-        call vp_nnl_dparts_${k}$(prm, ep, epd, dep, res)
+        call vp_nnl_dparts_${k}$(prm, ep, epd, .false., dep, res)
     end function vp_dflow_depd_nnl_${k}$
 
     pure function vp_dstress_dep_nnl_${k}$(prm, ep, epd, dt) &
@@ -206,9 +235,33 @@ contains
             !! \( d\sigma/d\Delta\epsilon_p \).
         real(${k}$) :: dep, depd
 
-        call vp_nnl_dparts_${k}$(prm, ep, epd, dep, depd)
+        call vp_nnl_dparts_${k}$(prm, ep, epd, .false., dep, depd)
         res = dep + depd/dt
     end function vp_dstress_dep_nnl_${k}$
+
+    pure function vp_newton_dstress_dep_nnl_${k}$(prm, ep, epd, dt) &
+        & result(res)
+        !! Derivative `dstress_dep` for the Newton direction of the return mapping: on the floor of \( \epsilon_p \) the
+        !! right-hand derivative at the floor instead of the 0 of the flat part, so that an iteration started at
+        !! \( \epsilon_p = 0 \) sees the slope of the law (elsewhere `dstress_dep`) of the Nemat-Nasser-Li model in
+        !! `real(${k}$)`.
+        implicit none
+        @:DEVICE()
+        type(vp_nnl_${k}$), intent(in) :: prm
+            !! Parameters.
+        real(${k}$), intent(in) :: ep
+            !! Equivalent plastic strain \( \epsilon_p \ge 0 \).
+        real(${k}$), intent(in) :: epd
+            !! Equivalent plastic strain rate \( \dot\epsilon_p \).
+        real(${k}$), intent(in) :: dt
+            !! Time step \( \Delta t \) (\( \dot\epsilon_p = \Delta\epsilon_p/\Delta t \)).
+        real(${k}$) :: res
+            !! \( d\sigma/d\Delta\epsilon_p \) for the Newton direction.
+        real(${k}$) :: dep, depd
+
+        call vp_nnl_dparts_${k}$(prm, ep, epd, .true., dep, depd)
+        res = dep + depd/dt
+    end function vp_newton_dstress_dep_nnl_${k}$
 
     #:endfor
 end module muscle_vp_nnl
