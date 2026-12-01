@@ -2481,3 +2481,17 @@ el test de secuencia de `closest_point_time` sin tolerancias ni topes especiales
 del caso 6 (NNL) actualizados. Tests: formas cerradas en cada recorte y en sus bordes exactos más diferencias centrales en
 dp (`test_muscle_vp_laws_limits.fypp`); mutaciones de las líneas nuevas (NNL 80/86, las 6 sobrevivientes inalcanzables;
 RK 52/52); en una grilla densa de RK, 0 de 72963 puntos fuera; revisión independiente de las dos.
+
+## D-062 — Tensión equivalente de von Mises desde las diferencias de las tensiones normales (2026-12-01)
+
+**Estado:** Aceptada (decisión del usuario 2026-11-28 en la rama de prueba `perf/tensors-compilers`, punto 22.3; llevada a
+dev el 2026-12-01).
+**Decisión:** `yield_stress_eq_vonmises_3D` calcula
+σ_eq = [½((σ11−σ22)² + (σ22−σ33)² + (σ33−σ11)²) + 3(σ12² + σ23² + σ13²)]^½ en lugar de (3/2 s:s)^½ con s = `.dev.` σ.
+**Motivo:** 0 exacto para una tensión hidrostática con cualquier bandera (el motivo original, que D-060 también resuelve
+en `.dev.`), más preciso bajo una presión grande y sin llamar a `.dev.` ni a `.ddot.` de otros módulos: `stress_eq`
+sp 8.2→6.0 ns con gfortran, 15.3→1.9 con ifx, 25.7→9.0 con nvfortran; dp 25.3→11.0, 16.5→1.8, 36.0→13.3; las derivadas
+0.4–1.0 veces el tiempo anterior. GPU Intel: 1–2 % menos instrucciones, mismo SIMD, sin spill. Cambia el redondeo de σ_eq
+(~1 ulp).
+**Orden:** se aplica después de D-061: con las derivadas viejas de NNL, ese ulp bastaba para que `tm_nnl_vm` no
+convergiera en la RTX 5060 (punto 7 del test target al borde de 200 iteraciones).

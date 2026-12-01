@@ -61,10 +61,15 @@ contains
             !! Stress tensor \( \boldsymbol\sigma \).
         real(${k}$) :: res
             !! \( \sigma_{eq} \).
-        type(ten_3D2Osym_${k}$) :: dev
+        real(${k}$) :: d12, d23, d31
 
-        dev = .dev. sigma
-        res = (1.5_${k}$*(dev .ddot. dev))**0.5_${k}$
+        ! From the differences of the normal stresses: exactly 0 for a hydrostatic stress with any floating point
+        ! options, accurate under a large pressure, and without calling .dev. and .ddot. of other modules (D-062)
+        d12 = sigma%vals(1) - sigma%vals(2)
+        d23 = sigma%vals(2) - sigma%vals(3)
+        d31 = sigma%vals(3) - sigma%vals(1)
+        res = (0.5_${k}$*(d12*d12 + d23*d23 + d31*d31) &
+               + 3.0_${k}$*(sigma%vals(4)**2 + sigma%vals(5)**2 + sigma%vals(6)**2))**0.5_${k}$
     end function yield_stress_eq_vonmises_3D_${k}$
 
     pure function yield_dstress_eq_vonmises_3D_${k}$(prm, sigma) result(res)
