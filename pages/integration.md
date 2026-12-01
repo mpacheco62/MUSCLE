@@ -169,7 +169,10 @@ nvfortran (NVHPC 26.9) accepts neither the `present` modifier nor `has_device_ad
 same, but an array the caller forgot to map is not reported: the loop works on a fresh, uninitialized device copy and
 its results never reach the caller's array. Map every array argument before the call. Compile the code that
 calls the library with `-Munixlogical`, as the library: logicals passed between units must share the representation
-(`.true.` = 1).
+(`.true.` = 1). Device link-time optimization (`-DMUSCLE_GPU_ARCH=cc120,lto`) works, but only with a reduced registry
+(`-DMUSCLE_MATERIALS=<path>` with one or a few materials): with the full test registry the device link of one batch
+benchmark took 2 h 14 min and 40 GB of memory (nvfortran 26.9). Reproducers of the nvfortran device bugs the library
+works around are in `docs/fypp/nvhpc_mre/`.
 
 Intel GPUs: the graphics compiler (IGC) trims a kernel whose inlined size passes an internal threshold, leaving some
 procedures as calls with a stack frame in private memory. The largest material kernels (the spectral yield criteria

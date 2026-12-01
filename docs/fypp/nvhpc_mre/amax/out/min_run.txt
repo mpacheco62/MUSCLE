@@ -1,0 +1,36 @@
+== bug ()
+ host   e(1:6):    8    8    8    8    8    8
+ device fill 0.00E+00 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+ device fill 1.10E+12 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+== fix (-DFIX)
+ host   e(1:6):    8    8    8    8    8    8
+ device fill 0.00E+00 e(1:6):    8    8    8    8    8    8   wrong:  0 of 64
+ device fill 1.10E+12 e(1:6):    8    8    8    8    8    8   wrong:  0 of 64
+== noret (-DNORET)
+ host   e(1:6):    8    8    8    8    8    8
+ device fill 0.00E+00 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+ device fill 1.10E+12 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+== nosum (-DNOSUM)
+ host   e(1:6):    8    8    8    8    8    8
+ device fill 0.00E+00 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+ device fill 1.10E+12 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+== plain (-DNOSUM -DPLAIN)
+ host   e(1:6):    6    3    4    6    8    8
+ device fill 0.00E+00 e(1:6):    6    3    4    6    8    8   wrong:  0 of 64
+ device fill 1.10E+12 e(1:6):    6    3    4    6    8    8   wrong:  0 of 64
+== vol (-DNOSUM -DVOL)
+ host   e(1:6):    8    8    8    8    8    8
+ device fill 0.00E+00 e(1:6):    8    8    8    8    8    8   wrong:  0 of 64
+ device fill 1.10E+12 e(1:6):    8    8    8    8    8    8   wrong:  0 of 64
+== maxt (-DNOSUM -DMAXT)
+ host   e(1:6):    8    8    8    8    8    8
+ device fill 0.00E+00 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+ device fill 1.10E+12 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+== max2 (-DNOSUM -DMAX2)
+ host   e(1:6):    7    8    8    8    8    8
+ device fill 0.00E+00 e(1:6):    7    8    8    8    8    8   wrong:  0 of 64
+ device fill 1.10E+12 e(1:6):    7    8    8    8    8    8   wrong:  0 of 64
+== localf (-DNOSUM -DLOCALF)
+ host   e(1:6):    8    8    8    8    8    8
+ device fill 0.00E+00 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64
+ device fill 1.10E+12 e(1:6): -126 -126 -126 -126 -126 -126   wrong: 64 of 64

@@ -1,0 +1,30 @@
+##### plainO3: LIBF='-O3 -mp=gpu -cpp' MAINF='-O3 -mp=gpu -cpp'
+== bug (-gpu=cc120,lto )
+ kappa: points off by > 1e-4 rel:  1 of 32   max rel:  2.57E-02
+ inverse: max |device - host|:  7.45E-09
+ first wrong point 14: kappa device  2.813720E+00 host  2.887999E+00; |A|_inf implied by the device kappa  3.156023E+00 (true  3.239337E+00)
+== fix (-gpu=cc120,lto -DFIX)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  1.55E-07
+ inverse: max |device - host|:  7.45E-09
+##### O2: LIBF='-O2 -mp=gpu -cpp' MAINF='-O2 -mp=gpu -cpp'
+== bug (-gpu=cc120,lto )
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  1.55E-07
+ inverse: max |device - host|:  7.45E-09
+== fix (-gpu=cc120,lto -DFIX)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  1.55E-07
+ inverse: max |device - host|:  7.45E-09
+##### O1: LIBF='-O1 -mp=gpu -cpp' MAINF='-O1 -mp=gpu -cpp'
+== bug (-gpu=cc120,lto )
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00
+== fix (-gpu=cc120,lto -DFIX)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00
+##### inline: LIBF='-O3 -mp=gpu -cpp -Munixlogical -Mnovect -Kieee' MAINF='-O3 -mp=gpu -cpp -Munixlogical -Mnovect -Kieee'
+== bug (-gpu=cc120,lto )
+ kappa: points off by > 1e-4 rel: 10 of 32   max rel:  5.11E-02
+ inverse: max |device - host|:  0.00E+00
+ first wrong point  7: kappa device  2.734835E+00 host  2.882137E+00; |A|_inf implied by the device kappa  3.225391E+00 (true  3.399114E+00)
+== fix (-gpu=cc120,lto -DFIX)
+ kappa: points off by > 1e-4 rel:  0 of 32   max rel:  0.00E+00
+ inverse: max |device - host|:  0.00E+00
