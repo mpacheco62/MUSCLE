@@ -17,8 +17,10 @@ module muscle_math_inverses
     !! - `NORM_INF`: \( \|A\|_\infty \) (maximum absolute row sum) with explicit loops, the norm of
     !!   `COND_INF` and of the adjugate switch.
     !!
-    !! A singular matrix (exactly zero determinant or pivot) or one with a NaN/Inf entry (D-034) gives
-    !! `OK_FLAG = .false.`, a zero inverse and `KAPPA = huge`.
+    !! A singular matrix or one with a NaN/Inf entry (D-034) gives `OK_FLAG = .false.`, a zero inverse and
+    !! `KAPPA = huge`. Singular (D-059): an LU pivot with |pivot| <= N eps s, s the largest |entry| of the row
+    !! of A that became the pivot row (invariant under a scaling of the rows); the adjugate paths fall back to the
+    !! LU for a zero determinant.
     !!
     !! Every routine exists for each real kind (`M33INV_sp`, `M33INV_dp`, ...) under a generic
     !! name (`M33INV`, ...).

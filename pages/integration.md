@@ -171,6 +171,14 @@ its results never reach the caller's array. Map every array argument before the 
 calls the library with `-Munixlogical`, as the library: logicals passed between units must share the representation
 (`.true.` = 1).
 
+Intel GPUs: the graphics compiler (IGC) trims a kernel whose inlined size passes an internal threshold, leaving some
+procedures as calls with a stack frame in private memory. The largest material kernels (the spectral yield criteria
+with the tangent, such as Yld2004 and CPB06ex2) sit near that threshold, and a small change of the code can move them
+across it: `cp_yld2004_swift` in single precision takes 2.3 times longer on a UHD 770 when trimmed. Setting
+`IGC_ControlKernelTotalSize=0` in the environment of the run disables the trimming; the results stay within the device
+tolerance (every single precision target test passes with it on a UHD 770). It is read by the driver at run time:
+with the JIT compilation of the device code the option cannot be stored in the executable.
+
 ## Abaqus (UMAT)
 
 Skeleton, not compiled nor tested against Abaqus. `<name>` is a material of the registry with a

@@ -2416,3 +2416,23 @@ prueba bajaba LU6SOLVE/M66INV de SIMD16 a SIMD8 en la GPU Intel.
 **Verificado** (rama de prueba): 18 de 19 peldaños de banderas en verde (antes fallaban gfortran `-Ofast`, ifx
 `fast=2` y nvfortran sin `-Kieee`); CPU con IEEE sin cambio (medias 0.99–1.01); GPU Intel con las mismas instrucciones
 salvo M33INV (+1.4 %) y `spectral_decomposition` (+0.6 %), sin spill nuevo. Sin cambio de resultados con IEEE.
+
+## D-059 — Tolerancia del pivote en los cuerpos LU (2026-12-01)
+
+**Estado:** Aceptada (decisión del usuario 2026-11-27 en la rama de prueba `perf/tensors-compilers`, punto 6; llevada a
+dev el 2026-12-01).
+**Contexto:** las inversas LU y `LU<n>SOLVE` declaraban singular sólo un pivote exactamente cero. Una matriz de rango
+deficiente casi nunca da un cero exacto en punto flotante: `[[1,2],[3,6]]` da un pivote de ~ε con una contracción FMA
+(nvfortran siempre, ifx `-xHost`), con κ ≈ 4e8 en sp, y `[[1,1],[1,1+ε]]` pasaba como regular sin ningún dígito
+correcto. En la GPU Intel, con el criterio viejo la GPU y la CPU discrepaban en 158 casos 3×3 casi singulares (cero
+exacto de un lado y residuo del otro).
+**Decisión:** singular si |pivote| <= N·ε·s, con s el mayor |a_ij| de la fila original que llegó a ser pivote (las escalas
+se calculan desde A antes de llenar la matriz de trabajo y se intercambian con las filas), o si el pivote no es finito.
+Es invariante ante el escalado de filas. Las adjuntas 3×3/4×4 caen al LU como antes.
+**Costo** (medido en la rama de prueba): CPU, 3×3 sin cambio, LU 6×6 desenrollada +7–11 % con ifx y nvfortran (gfortran
+igual), `LU2..7SOLVE` +15–30 % con nvfortran; GPU Intel con las escalas calculadas desde A (calcularlas desde la matriz de
+trabajo subía LU6SOLVE de 67 a 119 GRF): LU6SOLVE 909 instrucciones / 70 GRF, M66INV 1403 / 73, sin memoria privada ni
+spill. El código algo mayor deja el kernel de `cp_yld2004_swift` del lado malo del umbral de recorte de IGC (2.3 veces más
+lento; con `IGC_ControlKernelTotalSize=0` igual que antes, PROBLEMAS y `pages/integration.md`).
+**Tests:** `test_muscle_math_inverses.fypp`, `test_pivot_tolerance`: singular a precisión de trabajo y regular con filas
+de 2⁻⁴⁰ a 2⁴⁰, con todas las inversas (fallan las dos sin la tolerancia o con una escala única).

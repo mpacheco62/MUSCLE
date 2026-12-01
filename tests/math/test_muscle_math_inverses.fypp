@@ -35,7 +35,7 @@
 #!
 #! First STOP code of each kind (dp keeps the historical codes 1-5; 6-7 are the contract tests
 #! added with single precision: optional KAPPA and the LU fallback checked by its residual).
-#:set STOP_BASE = {'dp': 0, 'sp': 10}
+#:set STOP_BASE = {'dp': 0, 'sp': 20}
 
 module test_inverses_helpers
     !! Dispatch over the matrix sizes of `muscle_math_inverses` and exact reference matrices,
@@ -179,6 +179,9 @@ program test_muscle_math_inverses
 
     call test_adjugate_nan_${k}$(passed)
     if (.not. passed) stop ${b + 10}$
+
+    call test_pivot_tolerance_${k}$(passed)
+    if (.not. passed) stop ${b + 11}$
 
     #:endfor
     ! The NaN and extreme-scaling cases raise IEEE invalid/overflow/underflow flags on purpose;
@@ -735,5 +738,63 @@ contains
         call check_approx(passed, '[${k}$] M44INV NaN cofactor: A inv(A) = I', matmul(a4, x4), id4, &
                           tol=10.0_${k}$*epsilon(1.0_${k}$))
     end subroutine test_adjugate_nan_${k}$
+
+    subroutine test_pivot_tolerance_${k}$(passed)
+        !! The singularity test of the LU bodies is relative to the scale of each row (D-059), checked with every
+        !! inverse (3x3/4x4 through their LU fallback, 5x5/6x6 unrolled, 9x9 with loops), in `real(${k}$)`:
+        !! - singular to working precision: the identity with the leading block [[1, 1], [1, 1 + eps]] (determinant
+        !!   eps, no correct digit in an inverse) gives ok = .false. and a zero inverse; a test of an exactly zero
+        !!   pivot accepted it;
+        !! - invariant under a scaling of the rows: a well-conditioned matrix with its rows multiplied by 2^-40 to
+        !!   2^40 (exact) stays regular (a threshold on one scale for the whole matrix would call it singular). Its
+        !!   inverse is not compared: partial pivoting is not invariant under a row scaling either (it loses up to
+        !!   1e-2 relative in 9x9 sp here, the same without the tolerance).
+        use muscle_kinds, only : ${k}$
+        use muscle_test_utils
+        use test_inverses_helpers
+        implicit none
+        logical, intent(out) :: passed
+        real(${k}$), allocatable :: a(:,:), a0(:,:), x(:,:), zero(:,:)
+        real(${k}$) :: kap, e
+        integer :: s, n, i, j
+        logical :: ok
+        character(len=32) :: tag
+
+        passed = .true.
+        do s = 1, size(SIZES)
+            n = SIZES(s)
+            write(tag, '("[${k}$] ", i0, "x", i0)') n, n
+            allocate(a(n,n), a0(n,n), x(n,n), zero(n,n))
+            zero = 0.0_${k}$
+
+            a = 0.0_${k}$
+            do i = 1, n
+                a(i,i) = 1.0_${k}$
+            end do
+            a(1,2) = 1.0_${k}$
+            a(2,1) = 1.0_${k}$
+            a(2,2) = 1.0_${k}$ + epsilon(1.0_${k}$)
+            call invert(n, a, x, ok, kap)
+            call check_true(passed, trim(tag) // " singular to working precision: ok = .false.", .not. ok)
+            call check_approx(passed, trim(tag) // " singular to working precision: inverse = 0", x, zero, tol=0.0_${k}$)
+
+            ! Diagonally dominant (condition number below 3), rows scaled by 2^(-40 + 80 (i - 1)/(n - 1))
+            do j = 1, n
+                do i = 1, n
+                    a0(i,j) = 1.0_${k}$/real(i + j, ${k}$)
+                end do
+                a0(j,j) = a0(j,j) + 1.0_${k}$
+            end do
+            call invert(n, a0, x, ok, kap)
+            call check_true(passed, trim(tag) // " unscaled: ok", ok)
+            do i = 1, n
+                e = 2.0_${k}$**(-40 + (80*(i - 1))/(n - 1))
+                a(i,:) = e*a0(i,:)
+            end do
+            call invert(n, a, x, ok, kap)
+            call check_true(passed, trim(tag) // " rows scaled by 2^-40 to 2^40: ok", ok)
+            deallocate(a, a0, x, zero)
+        end do
+    end subroutine test_pivot_tolerance_${k}$
     #:endfor
 end program test_muscle_math_inverses

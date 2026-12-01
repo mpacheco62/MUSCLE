@@ -22,7 +22,8 @@ module muscle_math_lu_solve
     !!   code and tests: on a device every thread would reserve the registers of the largest
     !!   (9x9) branch (D-006), so kernels should not use it.
     !!
-    !! Contract: a singular `A` (exactly zero pivot) or one with a NaN/Inf entry (D-034) gives `OK_FLAG = .false.`, `x = 0`
+    !! Contract: a singular `A` (a pivot within N eps of the largest |entry| of its row, D-059) or one with a NaN/Inf
+    !! entry (D-034) gives `OK_FLAG = .false.`, `x = 0`
     !! (no NaN/Inf) and `KAPPA = huge`. A nearly singular `A` is solved (`OK_FLAG = .true.`); ask
     !! for `KAPPA` (\( \kappa_\infty \), costs as much as the inversion) to judge the accuracy.
     !! `lu_solve` reports a size outside 1..`LU_SOLVE_MAX_N` or inconsistent shapes in the same
