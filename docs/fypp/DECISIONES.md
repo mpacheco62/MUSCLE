@@ -2436,3 +2436,21 @@ spill. El código algo mayor deja el kernel de `cp_yld2004_swift` del lado malo 
 lento; con `IGC_ControlKernelTotalSize=0` igual que antes, PROBLEMAS y `pages/integration.md`).
 **Tests:** `test_muscle_math_inverses.fypp`, `test_pivot_tolerance`: singular a precisión de trabajo y regular con filas
 de 2⁻⁴⁰ a 2⁴⁰, con todas las inversas (fallan las dos sin la tolerancia o con una escala única).
+
+## D-060 — El desviador `.dev.` desde las diferencias de las componentes normales, con `*(1/3)` (2026-12-01)
+
+**Estado:** Aceptada (decisiones del usuario 2026-11-29, propuesta suya, y 2026-12-01, en la rama de prueba
+`perf/tensors-compilers`, puntos 24.6 y 29).
+**Contexto:** `.dev.` calculaba hydro = tr/3 y a_ii − hydro. Con banderas rápidas `/3` pasa a `*(1/3)` y el desviador
+de p I sale ~1e-16 p, no 0: von Mises veía una tensión equivalente diminuta no nula con dirección de ruido O(1), y con
+gfortran `-Ofast` el Newton de Perzyna (`pz_vm_bilinear` sp) se estancaba en un residuo hidrostático (la traza del
+gradiente no era 0). El redondeo además era relativo a la traza, no al desviador.
+**Decisión:** con d12 = a11 − a22, d23 = a22 − a33, d31 = a33 − a11, las normales son (d12 − d31, d23 − d12,
+d31 − d23)·(1/3), en 2osym y 2o, todas las dimensiones y kinds: la presión se cancela antes de redondear (p I da 0 exacto
+con cualquier bandera) y el redondeo es relativo al desviador. Se escriben en un solo almacenamiento de sección: con tres
+escalares ifx `-ipo` perdía uno (la familia de D-057, PROBLEMAS). `*(1/3)` en vez de `/3` es el producto que ifx (también
+con su modelo por defecto) y las banderas rápidas generan de todos modos: gfortran, ifx y nvfortran dan los mismos bits.
+**Efecto:** con `/3` IEEE (gfortran, nvfortran) cambia 1 ulp en ~½ de las componentes normales; con ifx nada. Tiempo
+(7 rondas, un núcleo): `.dev.` sola 0.60–0.85 con gfortran (`-O3` y LTO), los demás 0.95–1.05; leyes y materiales ±5 %
+y ±2 %. GPU Intel: menos GRF en von Mises y menos spill en 5 materiales. Escalera de banderas: gfortran `-Ofast` deja
+de fallar en Perzyna; los demás peldaños igual.
